@@ -53,10 +53,14 @@ export function createShareHandler({
   }
   function persist() {
     if (!statePath) return
-    mkdirSync(dirname(statePath), { recursive: true })
-    const pending = statePath + '.pending'
-    writeFileSync(pending, JSON.stringify([...rooms.values()]), { mode: 0o600 })
-    renameSync(pending, statePath)
+    try {
+      mkdirSync(dirname(statePath), { recursive: true })
+      const pending = statePath + '.pending'
+      writeFileSync(pending, JSON.stringify([...rooms.values()]), { mode: 0o600 })
+      renameSync(pending, statePath)
+    } catch (error) {
+      throw new Error('SHARE_STORAGE_UNAVAILABLE', { cause: error })
+    }
   }
   /** @param {Response} res @param {number} status @param {unknown} body */
   function send(res, status, body) {
@@ -77,15 +81,24 @@ export function createShareHandler({
     }
     return ++item.count > limit
   }
-  /** @param {Room} room @param {string} side @param {Omit<Signal,'sequence'>} event */
-  function enqueue(room, side, event) {
-    room.sequence = (room.sequence ?? 0) + 1
-    const key = room.id + side,
-      list = queues.get(key) ?? []
-    list.push({ sequence: room.sequence, ...event })
-    queues.set(key, list.slice(-24))
-    room.updatedAt = Date.now()
-    persist()
+  /** @param {Room} room @param {(next:Room)=>void} change @param {{side:string,event:Omit<Signal,'sequence'>}} [signal] */
+  function commitRoom(room, change, signal) {
+    const next = { ...room }
+    change(next)
+    if (signal) next.sequence++
+    next.updatedAt = Date.now()
+    rooms.set(room.id, next)
+    try {
+      persist()
+    } catch (error) {
+      rooms.set(room.id, room)
+      throw error
+    }
+    // 디스크 확정 전에 상대에게 신호를 노출하지 않는다.
+    if (signal) {
+      const key = room.id + signal.side
+      queues.set(key, [...(queues.get(key) ?? []), { sequence: next.sequence, ...signal.event }].slice(-24))
+    }
   }
   /** @param {Request} req @returns {Promise<Record<string,unknown>>} */
   async function body(req) {
@@ -158,7 +171,7 @@ export function createShareHandler({
           sequence: 0
         })
         rooms.set(id, room)
-        persist()
+        try { persist() } catch (error) { rooms.delete(id); throw error }
         return send(res, 201, { roomId: id, token: hostToken, code, expiresAt: room.expiresAt })
       }
       if (req.method === 'POST' && path === '/join') {
@@ -173,12 +186,14 @@ export function createShareHandler({
         )
         if (!room) return send(res, 404, { error: 'INVALID_CODE' })
         const guestToken = token()
-        room.guestHash = hash(guestToken)
-        room.status = 'pending'
-        room.guestName = typeof input.name === 'string' ? input.name.slice(0, 40) : '상대 기기'
-        room.phrase = randomBytes(3).toString('hex').toUpperCase()
-        enqueue(room, 'host', { kind: 'join' })
-        return send(res, 200, { roomId: room.id, token: guestToken, phrase: room.phrase })
+        const phrase = randomBytes(3).toString('hex').toUpperCase()
+        commitRoom(room, next => {
+          next.guestHash = hash(guestToken)
+          next.status = 'pending'
+          next.guestName = typeof input.name === 'string' ? input.name.slice(0, 40) : '상대 기기'
+          next.phrase = phrase
+        }, { side: 'host', event: { kind: 'join' } })
+        return send(res, 200, { roomId: room.id, token: guestToken, phrase })
       }
       const match = /^\/rooms\/([a-f0-9-]{36})(?:\/(events|approve|signal|ice))?$/.exec(path)
       if (!match) return next()
@@ -212,8 +227,7 @@ export function createShareHandler({
         if (limited(room.id + side + 'poll', 100)) return send(res, 429, { error: 'TRY_LATER' })
         const after = Number(url.searchParams.get('after') ?? '0')
         if (Date.now() - room.updatedAt > 60000) {
-          room.updatedAt = Date.now()
-          persist()
+          commitRoom(room, () => {})
         }
         return send(res, 200, {
           instance,
@@ -222,26 +236,23 @@ export function createShareHandler({
         })
       }
       if (req.method === 'DELETE' && !match[2]) {
-        room.status = 'closed'
-        room.updatedAt = Date.now()
+        commitRoom(room, next => { next.status = 'closed' })
         queues.delete(room.id + 'host')
         queues.delete(room.id + 'guest')
-        persist()
         return send(res, 200, { ok: true })
       }
       if (room.status === 'closed') return send(res, 410, { error: 'ROOM_CLOSED' })
       if (req.method === 'POST' && match[2] === 'approve' && side === 'host') {
         if (room.status !== 'pending' || Date.now() > room.expiresAt)
           return send(res, 409, { error: 'NO_PENDING_REQUEST' })
-        room.status = 'paired'
-        enqueue(room, 'guest', { kind: 'approved' })
+        commitRoom(room, next => { next.status = 'paired' }, { side: 'guest', event: { kind: 'approved' } })
         return send(res, 200, { ok: true })
       }
       if (req.method === 'POST' && match[2] === 'signal' && room.status === 'paired') {
         if (limited(room.id + side + 'signal', 30)) return send(res, 429, { error: 'TRY_LATER' })
         const input = await body(req)
         if (input.kind === 'request' && side === 'guest') {
-          enqueue(room, 'host', { kind: 'request' })
+          commitRoom(room, () => {}, { side: 'host', event: { kind: 'request' } })
           return send(res, 200, { ok: true })
         }
         const type = side === 'host' ? 'offer' : 'answer'
@@ -257,17 +268,17 @@ export function createShareHandler({
           !description.sdp.startsWith('v=0')
         )
           return send(res, 400, { error: 'INVALID_SIGNAL' })
-        enqueue(room, remote, {
+        commitRoom(room, () => {}, { side: remote, event: {
           kind: type,
           sessionId: input.sessionId,
           description: { type, sdp: description.sdp }
-        })
+        } })
         return send(res, 200, { ok: true })
       }
       return send(res, 400, { error: 'INVALID_REQUEST' })
     } catch (error) {
       if (!res.headersSent)
-        send(res, error instanceof Error && error.message === 'BODY_TOO_LARGE' ? 413 : 400, { error: 'INVALID_REQUEST' })
+        send(res, error instanceof Error && error.message === 'SHARE_STORAGE_UNAVAILABLE' ? 503 : error instanceof Error && error.message === 'BODY_TOO_LARGE' ? 413 : 400, { error: error instanceof Error && error.message === 'SHARE_STORAGE_UNAVAILABLE' ? 'SHARE_STORAGE_UNAVAILABLE' : 'INVALID_REQUEST' })
     }
   }
 }
