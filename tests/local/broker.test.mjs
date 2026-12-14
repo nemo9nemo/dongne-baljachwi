@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac, createHash, randomUUID } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, request } from 'node:http'
 import { once } from 'node:events'
-import { mkdtemp, readFile, mkdir, writeFile, unlink } from 'node:fs/promises'
+import { mkdtemp, readFile, mkdir, writeFile, unlink, rmdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createShareHandler } from '../../scripts/sharing/broker.mjs'
 
@@ -26,7 +26,7 @@ async function withServer(options, action) {
     return { status: response.status, body: await response.json() }
   }
   try {
-    return await action(call)
+    return await action(call, base, server)
   } finally {
     server.closeAllConnections()
     await new Promise((resolve) => server.close(resolve))
@@ -157,6 +157,31 @@ test('연결 메타데이터는 재시작 후 유지하며 토큰 원문·SDP를
     await unlink(statePath).catch(() => {})
   }
 })
+test('신호 본문 수신 중 연결 해제되면 늦게 도착한 신호가 연결을 되살리지 않음', async () =>
+  withServer({}, async (call, base, server) => {
+    const { host, guest, path } = await pair(call)
+    const received = new Promise(resolve => {
+      server.on('request', req => {
+        if (req.url?.endsWith(path + '/signal')) req.once('data', resolve)
+      })
+    })
+    const pending = request(base + path + '/signal', { method: 'POST', headers: {
+      Authorization: 'Bearer ' + host.token, 'Content-Type': 'application/json'
+    } })
+    const result = new Promise((resolve, reject) => {
+      pending.on('response', response => {
+        response.resume()
+        response.on('end', () => resolve(response.statusCode))
+      })
+      pending.on('error', reject)
+    })
+    pending.write('{"kind":"offer",')
+    await received
+    assert.equal((await call(path, 'DELETE', guest.token)).status, 200)
+    pending.end('"sessionId":"' + randomUUID() + '","description":{"type":"offer","sdp":"v=0"}}')
+    assert.equal(await result, 409)
+    assert.equal((await call(path + '/events', 'GET', host.token)).status, 410)
+  }))
 test('만료된 코드는 재참여와 대기를 종료하며 다른 연결을 열지 않음', async () => {
   await mkdir('tmp', { recursive: true })
   const directory = await mkdtemp(resolve('tmp/broker-test-')),
@@ -190,5 +215,53 @@ test('만료된 코드는 재참여와 대기를 종료하며 다른 연결을 �
     })
   } finally {
     await unlink(statePath).catch(() => {})
+  }
+})
+test('영구 저장 실패 시 참여·승인·신호·해제는 이전 상태와 큐를 유지하고 복구 후 재시도할 수 있음', async () => {
+  await mkdir('tmp', { recursive: true })
+  const directory = await mkdtemp(resolve('tmp/broker-storage-'))
+  const statePath = resolve(directory, 'state.json'), pending = statePath + '.pending'
+  const block = () => mkdir(pending)
+  const unblock = () => rmdir(pending)
+  let saved
+  try {
+    await withServer({ statePath }, async call => {
+      await block()
+      assert.equal((await call('/rooms', 'POST')).status, 503)
+      await unblock()
+      const host = (await call('/rooms', 'POST')).body
+      const path = '/rooms/' + host.roomId
+      await block()
+      assert.equal((await call('/join', 'POST', undefined, { code: host.code })).status, 503)
+      assert.equal((await call(path + '/events', 'GET', host.token)).body.status, 'waiting')
+      await unblock()
+      const guest = (await call('/join', 'POST', undefined, { code: host.code })).body
+      await block()
+      assert.equal((await call(path + '/approve', 'POST', host.token)).status, 503)
+      assert.equal((await call(path + '/events', 'GET', guest.token)).body.status, 'pending')
+      await unblock()
+      assert.equal((await call(path + '/approve', 'POST', host.token)).status, 200)
+      const before = (await call(path + '/events', 'GET', guest.token)).body.events
+      await block()
+      assert.equal((await call(path + '/signal', 'POST', host.token, {
+        kind: 'offer', sessionId: randomUUID(), description: { type: 'offer', sdp: 'v=0' }
+      })).status, 503)
+      assert.deepEqual((await call(path + '/events', 'GET', guest.token)).body.events, before)
+      assert.equal((await call(path, 'DELETE', host.token)).status, 503)
+      assert.equal((await call(path + '/events', 'GET', guest.token)).body.status, 'paired')
+      await unblock()
+      saved = { host, guest, path }
+    })
+    await withServer({ statePath }, async call => {
+      assert.equal((await call(saved.path + '/events', 'GET', saved.guest.token)).body.status, 'paired')
+      assert.equal((await call(saved.path, 'DELETE', saved.host.token)).status, 200)
+    })
+    await withServer({ statePath }, async call => {
+      assert.equal((await call(saved.path + '/events', 'GET', saved.guest.token)).status, 410)
+    })
+  } finally {
+    await rmdir(pending).catch(() => {})
+    await unlink(statePath).catch(() => {})
+    await rmdir(directory).catch(() => {})
   }
 })
