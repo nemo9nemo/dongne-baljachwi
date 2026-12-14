@@ -58,6 +58,7 @@ function signalMessage(code: string): string {
         UNAUTHORIZED: '연결 권한이 유효하지 않아요.',
         TRY_LATER: '요청이 많아요. 잠시 후 다시 시도해주세요.',
         SHARE_STORAGE_UNAVAILABLE: '공유 서버의 저장 공간을 확인하고 나중에 다시 시도해주세요.',
+        SHARE_STATE_CHANGED: '연결 상태가 바뀌었어요. 다시 확인해주세요.',
         ORIGIN_NOT_ALLOWED: '이 앱 주소의 공유 연결을 서버에서 허용해야 해요.'
       } as Record<string, string>
     )[code] ?? '공유 연결 서버에 접속하지 못했어요. 주소와 네트워크를 확인해주세요.'

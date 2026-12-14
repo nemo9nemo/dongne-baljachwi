@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac, createHash, randomUUID } from 'node:crypto'
-import { createServer } from 'node:http'
+import { createServer, request } from 'node:http'
 import { once } from 'node:events'
 import { mkdtemp, readFile, mkdir, writeFile, unlink, rmdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -26,7 +26,7 @@ async function withServer(options, action) {
     return { status: response.status, body: await response.json() }
   }
   try {
-    return await action(call)
+    return await action(call, base, server)
   } finally {
     server.closeAllConnections()
     await new Promise((resolve) => server.close(resolve))
@@ -157,6 +157,31 @@ test('연결 메타데이터는 재시작 후 유지하며 토큰 원문·SDP를
     await unlink(statePath).catch(() => {})
   }
 })
+test('신호 본문 수신 중 연결 해제되면 늦게 도착한 신호가 연결을 되살리지 않음', async () =>
+  withServer({}, async (call, base, server) => {
+    const { host, guest, path } = await pair(call)
+    const received = new Promise(resolve => {
+      server.on('request', req => {
+        if (req.url?.endsWith(path + '/signal')) req.once('data', resolve)
+      })
+    })
+    const pending = request(base + path + '/signal', { method: 'POST', headers: {
+      Authorization: 'Bearer ' + host.token, 'Content-Type': 'application/json'
+    } })
+    const result = new Promise((resolve, reject) => {
+      pending.on('response', response => {
+        response.resume()
+        response.on('end', () => resolve(response.statusCode))
+      })
+      pending.on('error', reject)
+    })
+    pending.write('{"kind":"offer",')
+    await received
+    assert.equal((await call(path, 'DELETE', guest.token)).status, 200)
+    pending.end('"sessionId":"' + randomUUID() + '","description":{"type":"offer","sdp":"v=0"}}')
+    assert.equal(await result, 409)
+    assert.equal((await call(path + '/events', 'GET', host.token)).status, 410)
+  }))
 test('만료된 코드는 재참여와 대기를 종료하며 다른 연결을 열지 않음', async () => {
   await mkdir('tmp', { recursive: true })
   const directory = await mkdtemp(resolve('tmp/broker-test-')),

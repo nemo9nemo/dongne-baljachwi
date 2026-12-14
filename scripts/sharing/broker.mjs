@@ -83,6 +83,8 @@ export function createShareHandler({
   }
   /** @param {Room} room @param {(next:Room)=>void} change @param {{side:string,event:Omit<Signal,'sequence'>}} [signal] */
   function commitRoom(room, change, signal) {
+    // 요청 본문을 기다리는 동안 다른 요청이 해제한 연결을 되살리지 않는다.
+    if (rooms.get(room.id) !== room) throw new Error('SHARE_STATE_CHANGED')
     const next = { ...room }
     change(next)
     if (signal) next.sequence++
@@ -278,7 +280,7 @@ export function createShareHandler({
       return send(res, 400, { error: 'INVALID_REQUEST' })
     } catch (error) {
       if (!res.headersSent)
-        send(res, error instanceof Error && error.message === 'SHARE_STORAGE_UNAVAILABLE' ? 503 : error instanceof Error && error.message === 'BODY_TOO_LARGE' ? 413 : 400, { error: error instanceof Error && error.message === 'SHARE_STORAGE_UNAVAILABLE' ? 'SHARE_STORAGE_UNAVAILABLE' : 'INVALID_REQUEST' })
+        send(res, error instanceof Error && error.message === 'SHARE_STORAGE_UNAVAILABLE' ? 503 : error instanceof Error && error.message === 'SHARE_STATE_CHANGED' ? 409 : error instanceof Error && error.message === 'BODY_TOO_LARGE' ? 413 : 400, { error: error instanceof Error && ['SHARE_STORAGE_UNAVAILABLE', 'SHARE_STATE_CHANGED'].includes(error.message) ? error.message : 'INVALID_REQUEST' })
     }
   }
 }
