@@ -40,3 +40,6 @@ export const lineGroups: LineGroup[] = Object.entries(chipNames).flatMap(([token
   const lineCodes = source.lines.filter((line) => line.colorToken === token).map((line) => line.lineCode)
   return lineCodes.length ? [{ id: token, name, color: `var(--${token})`, lineCodes }] : []
 })
+/** 역이 지나는 노선 색 계열. 첫 항목을 그 역의 대표색으로 쓴다. */
+export const lineGroupsOf = (lineCodes: readonly string[]) =>
+  lineGroups.filter((group) => group.lineCodes.some((code) => lineCodes.includes(code)))

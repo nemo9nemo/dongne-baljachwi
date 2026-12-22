@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
   LineMapCanvas,
@@ -8,10 +8,10 @@ import {
 } from '../screens/lines/LineMapCanvas'
 import { PIN_SIZE } from '../screens/lines/line-map-layout'
 import { lineMap } from '../data/line-map'
-import { catalog, lineGroups, searchStations, stationByCode } from './catalog'
+import { catalog, lineGroups, lineGroupsOf as groupsOf, searchStations, stationByCode } from './catalog'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
-import { RecordCard } from './components'
+import { RecordRow } from './components'
 import { usePhotoUrl } from './use-photo-url'
 
 // 스펙 15 §3.4: 도식 정돈을 마친 노선. 나머지는 7단계 전까지 한 단계 물러나 보인다.
@@ -21,8 +21,6 @@ const SUGGESTED = ['성수', '홍대입구', '강남', '잠실', '여의도']
   .map((name) => searchStations(name).find((station) => station.name === name))
   .filter((station) => station !== undefined)
 const fallbackColor = 'var(--color-text)'
-const groupsOf = (lineCodes: string[]) =>
-  lineGroups.filter((group) => group.lineCodes.some((code) => lineCodes.includes(code)))
 
 function MapPin({ photoId }: { photoId: string }) {
   const url = usePhotoUrl(photoId, true),
@@ -67,6 +65,8 @@ export function MapScreen({
   banner,
   messages,
   mapSelect,
+  focus,
+  onFocusHandled,
   onOpenRecord,
   onCreate
 }: {
@@ -77,6 +77,9 @@ export function MapScreen({
   banner: ReactNode
   messages: ReactNode
   mapSelect: ReactNode
+  /** 기록 상세의 "지도에서 보기"가 가리킨 역. 한 번 처리하면 onFocusHandled로 비운다. */
+  focus: string | null
+  onFocusHandled: () => void
   onOpenRecord: (id: string) => void
   onCreate: (stationCode: string) => void
 }) {
@@ -135,16 +138,22 @@ export function MapScreen({
     const close = (event: KeyboardEvent) => {
       // 기록 상세·작성 대화상자가 열려 있으면 Esc는 그 대화상자의 몫이다. 대화상자가 Esc로
       // 먼저 닫혀 사라진 뒤에 검사하지 않도록 캡처 단계에서 확인한다.
-      if (event.key === 'Escape' && !document.querySelector('[role="dialog"]')) setSelected(null)
+      if (event.key === 'Escape' && !document.querySelector('[role="dialog"],[role="alertdialog"]'))
+        setSelected(null)
     }
     addEventListener('keydown', close, true)
     return () => removeEventListener('keydown', close, true)
   }, [selected])
-  function pickStation(code: string) {
+  const pickStation = useCallback((code: string) => {
     setSelected(code)
     setQuery('')
     canvas.current?.focusOn(code)
-  }
+  }, [])
+  useEffect(() => {
+    if (!focus) return
+    pickStation(focus)
+    onFocusHandled()
+  }, [focus, pickStation, onFocusHandled])
   const percent = ((counts.size / catalog.length) * 100).toFixed(1)
   return (
     <section className="local-map" data-sheet={selected ? '' : undefined}>
@@ -264,7 +273,12 @@ export function MapScreen({
           </div>
           <div className="local-sheet-body">
             {stationRecords.map((record) => (
-              <RecordCard key={record.id} record={record} onOpen={() => onOpenRecord(record.id)} />
+              <RecordRow
+                key={record.id}
+                record={record}
+                context="station"
+                onOpen={() => onOpenRecord(record.id)}
+              />
             ))}
             {!stationRecords.length && (
               <p className="local-empty-small">아직 비어 있는 역이에요. 첫 번째 기억을 남겨보세요.</p>

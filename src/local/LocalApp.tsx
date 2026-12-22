@@ -1,9 +1,8 @@
-import { Component, useEffect, useMemo, useState } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { currentMap, isReadOnly, type LocalRecord, type LocalState } from './model'
 import { getState, loadState, mutate, subscribe } from './storage'
 import { Button } from '../components/ui/button'
-import { RecordForm } from './components'
 import { Settings } from './Settings'
 import { errorMessage, localTime } from './ui-utils'
 import { useSharing } from './use-sharing'
@@ -11,35 +10,93 @@ import { AppShell, type Tab } from './AppShell'
 import { MapScreen } from './MapScreen'
 import { RecordsScreen } from './RecordsScreen'
 import { RecordDetail } from './RecordDetail'
+import { RecordEditor } from './RecordEditor'
 import './local.css'
 
 const tabFromHash = (): Tab =>
   location.hash === '#timeline' ? 'timeline' : location.hash === '#settings' ? 'settings' : 'map'
 const pageTitles: Record<Exclude<Tab, 'map'>, string> = { timeline: '기록', settings: '내 정보' }
+// 저장·삭제 알림은 잠깐 보였다 사라진다. 오류는 사용자가 닫을 때까지 남긴다.
+const TOAST_MS = 3500
+
+type Layer =
+  | { kind: 'detail'; id: string }
+  | { kind: 'editor'; record: LocalRecord | null; station: string }
+/** 히스토리 항목에 남기는 열린 층 수. Android 뒤로가기(WebView goBack)가 앱을 끄기 전에 층부터 닫게 한다. */
+const layerDepth = (state: unknown) =>
+  typeof state === 'object' && state && 'dbjLayers' in state && typeof state.dbjLayers === 'number'
+    ? state.dbjLayers
+    : 0
 
 function DeviceApp({ state }: { state: LocalState }) {
   const map = currentMap(state),
     readonly = isReadOnly(map)
   const [tab, setTab] = useState<Tab>(tabFromHash)
-  const [editor, setEditor] = useState<{ record: LocalRecord | null; station: string } | null>(
-      null
-    ),
-    [detail, setDetail] = useState<string | null>(null)
+  const [layers, setLayers] = useState<Layer[]>([]),
+    [leaveRequest, setLeaveRequest] = useState(0),
+    [mapFocus, setMapFocus] = useState<string | null>(null)
   const [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [busy, setBusy] = useState(false)
+  const layersRef = useRef(layers),
+    editorDirty = useRef(false),
+    afterClose = useRef<(() => void) | null>(null)
   const { statuses, connections } = useSharing(state),
     status = statuses[map.id]
-  const detailed = map.records.find((record) => record.id === detail)
   useEffect(() => {
-    setDetail(null)
-    setEditor(null)
-  }, [map.id])
+    layersRef.current = layers
+  }, [layers])
   useEffect(() => {
+    // 새로고침 전에 열려 있던 층은 복원하지 않으므로 히스토리의 층 수도 비운다.
+    if (layerDepth(history.state)) history.replaceState(null, '')
     const change = () => setTab(tabFromHash())
+    const pop = (event: PopStateEvent) => {
+      const target = layerDepth(event.state),
+        current = layersRef.current
+      if (current.length <= target) return
+      if (current.at(-1)?.kind === 'editor' && editorDirty.current && target === current.length - 1) {
+        // 쓰던 내용이 있으면 뒤로가기를 되돌리고 편집 화면에 나갈지 묻게 한다.
+        history.pushState({ dbjLayers: current.length }, '')
+        setLeaveRequest((value) => value + 1)
+        return
+      }
+      setLayers(current.slice(0, target))
+      if (target === 0 && afterClose.current) {
+        const next = afterClose.current
+        afterClose.current = null
+        next()
+      }
+    }
     addEventListener('hashchange', change)
-    return () => removeEventListener('hashchange', change)
+    addEventListener('popstate', pop)
+    return () => {
+      removeEventListener('hashchange', change)
+      removeEventListener('popstate', pop)
+    }
   }, [])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [notice])
+  function pushLayer(layer: Layer) {
+    const next = [...layersRef.current, layer]
+    layersRef.current = next
+    setLayers(next)
+    history.pushState({ dbjLayers: next.length }, '')
+  }
+  /** 층 닫기는 언제나 히스토리를 되돌려서 한다. 실제 상태 변경은 popstate가 맡아 뒤로가기와 같은 길을 탄다. */
+  const closeTop = () => history.back()
+  function closeAll(then?: () => void) {
+    const depth = layersRef.current.length
+    if (!depth) return then?.()
+    afterClose.current = then ?? null
+    history.go(-depth)
+  }
+  useEffect(() => {
+    // 맵을 바꾸면 다른 맵의 기록을 띄운 층은 의미가 없다.
+    if (layersRef.current.length) closeAll()
+  }, [map.id])
   async function perform(action: () => Promise<void>, success = '') {
     if (busy) return
     setBusy(true)
@@ -58,6 +115,25 @@ function DeviceApp({ state }: { state: LocalState }) {
     location.hash = next
     setTab(next)
   }
+  function removeRecord(record: LocalRecord) {
+    void perform(
+      () =>
+        mutate((state) => {
+          const target = state.maps.find((item) => item.id === map.id)
+          if (!target || isReadOnly(target)) throw new Error('기록을 삭제할 수 없어요.')
+          const current = target.records.find((item) => item.id === record.id)
+          if (current?.revision !== record.revision)
+            throw new Error('기록이 변경됐어요. 다시 열어주세요.')
+          target.records = target.records.filter((item) => item.id !== record.id)
+          target.revision++
+        }).then(() => closeAll()),
+      '삭제했어요'
+    )
+  }
+  const markDirty = useCallback((dirty: boolean) => {
+    editorDirty.current = dirty
+  }, [])
+  const clearFocus = useCallback(() => setMapFocus(null), [])
   const counts = useMemo(() => {
     const result = new Map<string, number>()
     for (const record of map.records)
@@ -97,25 +173,13 @@ function DeviceApp({ state }: { state: LocalState }) {
       </select>
     </label>
   )
-  const messages = (
-    <>
-      {error && (
-        <p role="alert" className="local-error">
-          {error}
-          <button type="button" aria-label="알림 닫기" onClick={() => setError('')}>
-            ×
-          </button>
-        </p>
-      )}
-      {notice && (
-        <p role="status" className="local-notice">
-          {notice}
-          <button type="button" aria-label="알림 닫기" onClick={() => setNotice('')}>
-            ×
-          </button>
-        </p>
-      )}
-    </>
+  const messages = error && (
+    <p role="alert" className="local-error">
+      {error}
+      <button type="button" aria-label="알림 닫기" onClick={() => setError('')}>
+        ×
+      </button>
+    </p>
   )
   const banner = map.share ? (
     <div className="local-share-banner">
@@ -141,6 +205,8 @@ function DeviceApp({ state }: { state: LocalState }) {
       </p>
     )
   )
+  const openRecord = (id: string) => pushLayer({ kind: 'detail', id })
+  const create = (station: string) => pushLayer({ kind: 'editor', record: null, station })
   return (
     <AppShell tab={tab} onNavigate={navigate}>
       {tab === 'map' ? (
@@ -153,15 +219,17 @@ function DeviceApp({ state }: { state: LocalState }) {
           messages={messages}
           // 맵이 하나뿐이면 고를 것이 없으니 지도 위를 비워 둔다. 전환은 다른 탭에서도 할 수 있다.
           mapSelect={state.maps.length > 1 && mapSelect}
-          onOpenRecord={setDetail}
-          onCreate={(station) => setEditor({ record: null, station })}
+          focus={mapFocus}
+          onFocusHandled={clearFocus}
+          onOpenRecord={openRecord}
+          onCreate={create}
         />
       ) : (
         <div className="local-page">
           <header className="local-page-head">
             <div>
               <span className="local-eyebrow">
-                {map.share ? (readonly ? '받은 공유 맵' : '공유 중인 맵') : '개인 맵'}
+                {map.title} · {map.share ? (readonly ? '받은 공유 맵' : '공유 중인 맵') : '개인 맵'}
               </span>
               <h1>{pageTitles[tab]}</h1>
             </div>
@@ -172,11 +240,10 @@ function DeviceApp({ state }: { state: LocalState }) {
           {tab === 'timeline' ? (
             <RecordsScreen
               key={map.id}
-              title={map.title}
               readonly={readonly}
               records={sorted}
-              onOpenRecord={setDetail}
-              onCreate={() => setEditor({ record: null, station: '' })}
+              onOpenRecord={openRecord}
+              onCreate={() => create('')}
             />
           ) : (
             <Settings
@@ -191,30 +258,57 @@ function DeviceApp({ state }: { state: LocalState }) {
           )}
         </div>
       )}
-      {editor && (
-        <RecordForm
-          key={editor.record?.id ?? 'new'}
-          map={map}
-          record={editor.record}
-          station={editor.station}
-          onClose={() => setEditor(null)}
-          onSaved={(id) => {
-            setEditor(null)
-            setDetail(id)
-            setNotice('기록과 사진을 기기에 저장했어요.')
-          }}
-        />
-      )}
-      {detailed && !editor && (
-        <RecordDetail
-          key={detailed.id}
-          mapId={map.id}
-          record={detailed}
-          readonly={readonly}
-          perform={perform}
-          onEdit={() => setEditor({ record: detailed, station: detailed.stationCode })}
-          onClose={() => setDetail(null)}
-        />
+      {layers.map((layer, index) => {
+        if (layer.kind === 'editor')
+          return (
+            <RecordEditor
+              key={index}
+              map={map}
+              record={layer.record}
+              station={layer.station}
+              leaveRequest={index === layers.length - 1 ? leaveRequest : 0}
+              onDirtyChange={markDirty}
+              onClose={closeTop}
+              onDelete={removeRecord}
+              onSaved={(id) => {
+                setNotice('저장했어요')
+                // 상세에서 수정했다면 그 상세로 돌아가고, 새 기록이면 편집 층을 상세로 바꾼다.
+                if (layers[index - 1]?.kind === 'detail') closeTop()
+                else {
+                  const next: Layer[] = [...layersRef.current.slice(0, -1), { kind: 'detail', id }]
+                  layersRef.current = next
+                  setLayers(next)
+                }
+              }}
+            />
+          )
+        const record = map.records.find((item) => item.id === layer.id)
+        // 다른 기기·탭에서 지워진 기록이면 층은 남기되 그리지 않는다. 뒤로가기는 그대로 동작한다.
+        return (
+          record && (
+            <RecordDetail
+              key={index}
+              record={record}
+              readonly={readonly}
+              onEdit={() =>
+                pushLayer({ kind: 'editor', record, station: record.stationCode })
+              }
+              onDelete={removeRecord}
+              onShowOnMap={(code) =>
+                closeAll(() => {
+                  setMapFocus(code)
+                  navigate('map')
+                })
+              }
+              onClose={closeTop}
+            />
+          )
+        )
+      })}
+      {notice && (
+        <p role="status" className="local-toast">
+          {notice}
+        </p>
       )}
     </AppShell>
   )

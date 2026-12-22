@@ -2,109 +2,139 @@ import { useState } from 'react'
 import { stationByCode } from './catalog'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
-import { RecordCard } from './components'
+import { Photo, RecordRow } from './components'
 
 const fold = (value: string) => value.normalize('NFC').toLocaleLowerCase('ko')
+// 한 번에 그리는 기록 수. 사진 썸네일 디코딩이 많아지면 스크롤이 끊긴다.
+const PAGE = 50
 
-/** 기록 탭. 4단계에서 목록·사진 보기로 다시 짠다. 지금은 기존 타임라인을 화면 단위로 분리만 했다. */
+/** 기록 탭 (시안 2026-12-21 확정안): 월별 머리말, 목록/사진 보기, 역·장소·내용·태그 검색. */
 export function RecordsScreen({
-  title,
   readonly,
   records,
   onOpenRecord,
   onCreate
 }: {
-  title: string
   readonly: boolean
   /** 최신순으로 정렬된 현재 맵의 기록 */
   records: LocalRecord[]
   onOpenRecord: (id: string) => void
   onCreate: () => void
 }) {
-  const [filter, setFilter] = useState(''),
-    [tag, setTag] = useState(''),
-    [start, setStart] = useState(''),
-    [end, setEnd] = useState('')
-  const [limit, setLimit] = useState(50)
-  const tagNames = [...new Set(records.flatMap((record) => record.tags))].sort()
-  const visible = records.filter((record) => {
-    const text = fold(
-      [record.place, record.note, stationByCode.get(record.stationCode)?.name ?? ''].join(' ')
-    )
-    return (
-      (!filter || text.includes(fold(filter))) &&
-      (!tag || record.tags.some((value) => fold(value) === fold(tag))) &&
-      (!start || record.date >= start) &&
-      (!end || record.date <= end)
-    )
-  })
-  // 조건이 바뀌면 처음 50개부터 다시 보여준다.
-  const narrow = (apply: () => void) => {
-    apply()
-    setLimit(50)
-  }
+  const [query, setQuery] = useState(''),
+    [mode, setMode] = useState<'list' | 'grid'>('list'),
+    [limit, setLimit] = useState(PAGE)
+  const needle = fold(query.trim().replace(/^#/, ''))
+  const visible = needle
+    ? records.filter((record) =>
+        fold(
+          [
+            record.place,
+            record.note,
+            stationByCode.get(record.stationCode)?.name ?? '',
+            ...record.tags
+          ].join(' ')
+        ).includes(needle)
+      )
+    : records
+  const shown = visible.slice(0, limit),
+    months = [...new Set(shown.map((record) => record.date.slice(0, 7)))]
+  const monthCount = (month: string) =>
+    visible.filter((record) => record.date.startsWith(month)).length
+  const stations = new Set(records.map((record) => record.stationCode)).size
   return (
-    <section className="local-timeline">
-      <div className="local-section-heading">
-        <h2>{title}</h2>
+    <section className="local-records">
+      <div className="local-records-tools">
+        <label className="local-records-search">
+          <span className="local-sr">기록 검색</span>
+          <input
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setLimit(PAGE)
+            }}
+            placeholder="역, 장소, 내용, #태그 검색"
+            autoComplete="off"
+          />
+        </label>
+        <div className="local-segment" role="group" aria-label="보기 방식">
+          <button type="button" aria-pressed={mode === 'list'} onClick={() => setMode('list')}>
+            목록
+          </button>
+          <button type="button" aria-pressed={mode === 'grid'} onClick={() => setMode('grid')}>
+            사진
+          </button>
+        </div>
         {!readonly && (
-          <Button type="button" variant="default" onClick={onCreate}>
+          <Button type="button" variant="default" className="local-bar-action" onClick={onCreate}>
             기록 남기기 ＋
           </Button>
         )}
       </div>
-      <div className="local-filters">
-        <label>
-          기록 검색
-          <input
-            value={filter}
-            onChange={(event) => narrow(() => setFilter(event.target.value))}
-            placeholder="역·장소·이야기"
-          />
-        </label>
-        <label>
-          태그
-          <select value={tag} onChange={(event) => narrow(() => setTag(event.target.value))}>
-            <option value="">모든 태그</option>
-            {tagNames.map((tag) => (
-              <option key={tag}>{tag}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          시작일
-          <input
-            type="date"
-            value={start}
-            onChange={(event) => narrow(() => setStart(event.target.value))}
-          />
-        </label>
-        <label>
-          종료일
-          <input
-            type="date"
-            value={end}
-            onChange={(event) => narrow(() => setEnd(event.target.value))}
-          />
-        </label>
-      </div>
-      {start && end && start > end && (
-        <p role="alert" className="local-error">
-          시작일이 종료일보다 늦어요.
-        </p>
-      )}
-      <p className="local-muted">기록 {visible.length}개</p>
-      {visible.slice(0, limit).map((record) => (
-        <RecordCard key={record.id} record={record} onOpen={() => onOpenRecord(record.id)} />
-      ))}
-      {visible.length > limit && (
-        <Button onClick={() => setLimit((previous) => previous + 50)}>기록 더 보기</Button>
-      )}
-      {!visible.length && (
+      <p className="local-muted">
+        <span>기록 {visible.length}개</span>
+        {!needle && records.length > 0 && <span> · 다녀온 역 {stations}곳</span>}
+      </p>
+      {!records.length ? (
         <div className="local-empty">
-          <h3>{records.length ? '조건에 맞는 기록이 없어요' : '아직 기록이 없어요'}</h3>
-          <p>역과 날짜만 선택해도 첫 발자취를 남길 수 있어요.</p>
+          <h2>아직 기록이 없어요</h2>
+          <p>지도에서 역을 눌러 첫 발자취를 남겨보세요.</p>
         </div>
+      ) : (
+        !visible.length && (
+          <div className="local-empty">
+            <h2>찾는 기록이 없어요</h2>
+            <p>다른 역 이름이나 단어로 검색해보세요.</p>
+          </div>
+        )
+      )}
+      {months.map((month) => {
+        const items = shown.filter((record) => record.date.startsWith(month))
+        return (
+          <section key={month} className="local-month" aria-label={`${month.slice(0, 4)}년 ${Number(month.slice(5))}월`}>
+            <h2 className="local-month-head">
+              {month.slice(0, 4)}년 {Number(month.slice(5))}월<small>{monthCount(month)}개</small>
+            </h2>
+            {mode === 'list' ? (
+              items.map((record) => (
+                <RecordRow
+                  key={record.id}
+                  record={record}
+                  context="list"
+                  onOpen={() => onOpenRecord(record.id)}
+                />
+              ))
+            ) : (
+              <div className="local-grid">
+                {items.map((record) => {
+                  const name = stationByCode.get(record.stationCode)?.name ?? '',
+                    title = record.place || name
+                  return (
+                    <button
+                      type="button"
+                      key={record.id}
+                      className="local-grid-item"
+                      aria-label={`${record.date} ${title}`}
+                      onClick={() => onOpenRecord(record.id)}
+                    >
+                      {record.photos[0] ? (
+                        <Photo thumbnail id={record.photos[0].id} alt="" />
+                      ) : (
+                        <span className="local-photo local-photo-none" aria-hidden="true" />
+                      )}
+                      <span aria-hidden="true">{name}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </section>
+        )
+      })}
+      {visible.length > limit && (
+        <Button type="button" onClick={() => setLimit((previous) => previous + PAGE)}>
+          기록 더 보기
+        </Button>
       )}
     </section>
   )

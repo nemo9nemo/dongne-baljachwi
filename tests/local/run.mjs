@@ -67,7 +67,7 @@ async function makeRecord(page, title, photo = false) {
       .setInputFiles({ name: 'memory.png', mimeType: 'image/png', buffer: png })
     await page.getByAltText('첨부 사진 1').waitFor()
   }
-  await page.getByRole('button', { name: '기기에 저장', exact: true }).click()
+  await page.getByRole('button', { name: '저장', exact: true }).click()
   await page.getByRole('dialog').getByRole('heading', { name: title, exact: true }).waitFor()
   await close(page)
 }
@@ -232,12 +232,14 @@ try {
     await edit(host, '성수 첫 기억')
     await edit(other, '성수 첫 기억')
     await host.getByLabel('기억할 이야기', { exact: false }).fill('먼저 저장한 최신 기록')
-    await host.getByRole('button', { name: '기기에 저장', exact: true }).click()
+    await host.getByRole('button', { name: '저장', exact: true }).click()
     await close(host)
     await other.getByLabel('기억할 이야기', { exact: false }).fill('덮어쓰면 안 되는 오래된 수정')
-    await other.getByRole('button', { name: '기기에 저장', exact: true }).click()
+    await other.getByRole('button', { name: '저장', exact: true }).click()
     await other.getByRole('dialog').getByRole('alert').waitFor()
     await close(other)
+    // 쓰던 내용이 있으면 나가기 전에 확인한다(브라우저 confirm 대신 앱 대화상자).
+    await other.getByRole('alertdialog').getByRole('button', { name: '나가기', exact: true }).click()
     await other.getByRole('dialog').getByText('먼저 저장한 최신 기록', { exact: true }).waitFor()
     await other.close()
   })

@@ -88,7 +88,7 @@ async function makeRecord(target, title, photo = false) {
     await fileInput(target.getByLabel('사진 파일 선택'), png, 'fixture.png', 'image/png')
     await target.getByAltText('첨부 사진 1').waitFor()
   }
-  await target.getByRole('button', { name: '기기에 저장', exact: true }).click()
+  await target.getByRole('button', { name: '저장', exact: true }).click()
   await target.getByRole('dialog').getByRole('heading', { name: title, exact: true }).waitFor()
   await close(target)
 }
