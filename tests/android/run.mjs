@@ -10,11 +10,20 @@ const output = resolve('tmp/android-qa')
 await mkdir(output, { recursive: true })
 const base = 'http://127.0.0.1:8787'
 const secret = 'emulator-only-turn-fixture'
-const turn = spawn('turnserver', ['-n', '--no-cli', '--no-tls', '--no-dtls',
-  '--listening-ip=127.0.0.1', '--relay-ip=127.0.0.1', '--allow-loopback-peers',
+const turnArgs = ['-n', '--no-cli', '--no-tls', '--no-dtls', '--allow-loopback-peers',
   '--listening-port=13478', '--min-port=49160', '--max-port=49200',
-  '--realm=emulator.test', '--use-auth-secret', `--static-auth-secret=${secret}`,
-  '--log-file=stdout'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  '--realm=emulator.test', '--use-auth-secret', `--static-auth-secret=${secret}`, '--log-file=stdout']
+// coturn은 Windows용 배포가 없어 Windows 개발 PC에서는 Docker 컨테이너로 띄운다.
+// - 컨테이너 안에서는 모든 주소에서 받아야 포트 연결이 닿고, 바깥 노출은 호스트 루프백으로만 묶는다.
+// - 중계 주소는 127.0.0.1로 고정하지 않고 컨테이너 주소를 쓰게 둔다. 집 회선처럼 STUN이 공인
+//   주소(srflx)를 돌려주면 루프백에 묶인 중계 소켓이 그 주소로 보내다 EINVAL을 받고, 그 뒤로
+//   중계끼리의 전달까지 멈춰 연결이 맺어지지 않았다(2026-12-22 확인).
+const turnContainer = 'dongne-baljachwi-android-turn'
+const turn = process.platform === 'win32'
+  ? spawn('docker', ['run', '--rm', '--name', turnContainer, '-p', '127.0.0.1:13478:13478',
+    'coturn/coturn:4.7', ...turnArgs, '--listening-ip=0.0.0.0'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  : spawn('turnserver', [...turnArgs, '--listening-ip=127.0.0.1', '--relay-ip=127.0.0.1'],
+    { stdio: ['ignore', 'pipe', 'pipe'] })
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1',
   '--port', '8787', '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], env: {
     ...process.env, VITE_STORAGE_BACKEND: 'local', SHARE_STATE_PATH: resolve(output, 'sharing.json'),
@@ -108,6 +117,9 @@ try {
   execFileSync('adb', ['-s', device.serial(), 'reverse', 'tcp:8787', 'tcp:8787'])
   execFileSync('adb', ['-s', device.serial(), 'reverse', 'tcp:13478', 'tcp:13478'])
   await device.shell('logcat -c')
+  // CI는 매번 새 에뮬레이터지만 개발 PC에서는 같은 에뮬레이터를 다시 쓰므로 이전 실행의 기록을 지운다.
+  // 위에서 에뮬레이터임을 확인했으므로 개인 폰의 데이터에는 닿지 않는다.
+  await device.shell(`pm uninstall ${pkg}`)
   await device.installApk(apk)
   page = await openNative()
   await check('Android 네이티브 SQLite와 사진 파일에 저장', async () => {
@@ -211,7 +223,9 @@ try {
   console.log(`${results.length} Android emulator checks passed`)
 } catch (error) {
   if (page) await page.screenshot({ path: resolve(output, 'failure.png') }).catch(() => {})
-  if (device) await writeFile(resolve(output, 'logcat.txt'), await device.shell('logcat -d -s Capacitor Capacitor/Console Capacitor/Plugin chromium AndroidRuntime')).catch(() => {})
+  // 로그 수집이 실패해도 원래 실패 원인을 가리지 않도록 shell 호출까지 catch 안에 둔다.
+  if (device) await device.shell('logcat -d -s Capacitor Capacitor/Console Capacitor/Plugin chromium AndroidRuntime')
+    .then(log => writeFile(resolve(output, 'logcat.txt'), log)).catch(() => {})
   await writeFile(resolve(output, 'server.log'), logs)
   throw error
 } finally {
@@ -219,4 +233,7 @@ try {
   await device?.close()
   server.kill()
   turn.kill()
+  // docker 클라이언트를 끝내도 컨테이너는 남으므로 직접 멈춘다.
+  if (process.platform === 'win32')
+    try { execFileSync('docker', ['stop', turnContainer], { stdio: 'ignore' }) } catch {}
 }
