@@ -1,5 +1,6 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { currentMap, isReadOnly, type LocalRecord, type LocalState } from './model'
 import { getState, loadState, mutate, subscribe } from './storage'
 import { Button } from '../components/ui/button'
@@ -36,7 +37,7 @@ function DeviceApp({ state }: { state: LocalState }) {
     [leaveRequest, setLeaveRequest] = useState(0),
     [mapFocus, setMapFocus] = useState<string | null>(null)
   const [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
+    [notice, setNotice] = useState<{ text: string; id: number } | null>(null),
     [busy, setBusy] = useState(false)
   const layersRef = useRef(layers),
     editorDirty = useRef(false),
@@ -74,9 +75,13 @@ function DeviceApp({ state }: { state: LocalState }) {
       removeEventListener('popstate', pop)
     }
   }, [])
+  // 같은 문구가 연달아 와도(예: 새 기록 저장 직후 수정 저장) 새 알림으로 다시 띄우고
+  // 타이머도 다시 잰다. 문구만 상태로 두면 값이 같아 갱신이 일어나지 않는다.
+  const noticeId = useRef(0)
+  const notify = useCallback((text: string) => setNotice({ text, id: ++noticeId.current }), [])
   useEffect(() => {
     if (!notice) return
-    const timer = setTimeout(() => setNotice(''), TOAST_MS)
+    const timer = setTimeout(() => setNotice(null), TOAST_MS)
     return () => clearTimeout(timer)
   }, [notice])
   function pushLayer(layer: Layer) {
@@ -101,10 +106,10 @@ function DeviceApp({ state }: { state: LocalState }) {
     if (busy) return
     setBusy(true)
     setError('')
-    setNotice('')
+    setNotice(null)
     try {
       await action()
-      if (success) setNotice(success)
+      if (success) notify(success)
     } catch (error) {
       setError(errorMessage(error))
     } finally {
@@ -271,7 +276,7 @@ function DeviceApp({ state }: { state: LocalState }) {
               onClose={closeTop}
               onDelete={removeRecord}
               onSaved={(id) => {
-                setNotice('저장했어요')
+                notify('저장했어요')
                 // 상세에서 수정했다면 그 상세로 돌아가고, 새 기록이면 편집 층을 상세로 바꾼다.
                 if (layers[index - 1]?.kind === 'detail') closeTop()
                 else {
@@ -305,11 +310,16 @@ function DeviceApp({ state }: { state: LocalState }) {
           )
         )
       })}
-      {notice && (
-        <p role="status" className="local-toast">
-          {notice}
-        </p>
-      )}
+      {/* 층(Radix 대화상자)이 열려 있으면 그 바깥은 aria-hidden이 되어 앱 안의 알림을
+          스크린 리더가 듣지 못한다. 그래서 body에 따로 붙이고, 알림마다 새로 붙여
+          이미 열린 층이 가린 뒤에 생긴 노드가 되게 한다. */}
+      {notice &&
+        createPortal(
+          <p key={notice.id} role="status" className="local-toast">
+            {notice.text}
+          </p>,
+          document.body
+        )}
     </AppShell>
   )
 }
