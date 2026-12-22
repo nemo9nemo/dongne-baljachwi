@@ -8,6 +8,9 @@ import { createShare, DeviceShare, disconnectShare, joinShare, type ShareStatus 
 import { Modal } from './components'
 import { localTime } from './ui-utils'
 import { exportBackup, isNativeDevice } from './platform'
+import { readTheme, saveTheme, type ThemeMode } from '../lib/theme'
+
+const themeLabels: Record<ThemeMode, string> = { system: '시스템', light: '라이트', dark: '다크' }
 
 type Props = {
   state: LocalState
@@ -19,6 +22,7 @@ type Props = {
   perform: (action: () => Promise<void>, success?: string) => Promise<void>
 }
 export function Settings({ state, map, status, connection, busy, error, perform }: Props) {
+  const [theme, setTheme] = useState<ThemeMode>(readTheme)
   const [server, setServer] = useState(import.meta.env.VITE_SHARE_SERVER ?? ''),
     [code, setCode] = useState(''),
     [title, setTitle] = useState(''),
@@ -46,6 +50,18 @@ export function Settings({ state, map, status, connection, busy, error, perform 
   )
   return (
     <div className="local-settings">
+      <section className="local-settings-card">
+        <h2>화면 모드</h2>
+        <p>기본은 기기 설정을 따라가요.</p>
+        <div className="local-theme" role="group" aria-label="화면 모드">
+          {(Object.keys(themeLabels) as ThemeMode[]).map(mode => (
+            <button key={mode} type="button" aria-pressed={theme === mode}
+              onClick={() => { saveTheme(mode); setTheme(mode) }}>
+              {themeLabels[mode]}
+            </button>
+          ))}
+        </div>
+      </section>
       <section className="local-settings-card">
         <h2>내 맵</h2>
         <p>새 맵을 만들면 기록을 따로 모을 수 있어요.</p>

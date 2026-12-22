@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
  * shadcn 스타일 Button. 값은 전부 `tailwind.config.ts`를 거쳐 tokens.css를 참조한다 —
  * 여기서 색·반경 리터럴을 새로 쓰지 않는다.
  *
+ * 2026-12-22: default(채움) 변형을 포인트색(연노랑)으로 바꿨다. 아래 기아 설명 중 차콜 채움은 이 변경으로 대체됐다.
+ *
  * 2026-08-31 기아 재브랜딩:
  *  - 형태: `rounded-md`가 이제 0px다(--radius-control). 패딩은 기아 버튼 규격 16/24px
  *    (`min-h-control`=48px + `px-6`), 라벨은 Bold 하나로 통일했다(굵기 2단계 원칙).
@@ -32,10 +34,12 @@ const buttonVariants = cva(
     variants: {
       variant: {
         /** 채움. 진입점의 주 동작 하나에만 쓴다. */
+        // 2026-12-22 UI 개편: 주 동작은 연노랑 채움 + 짙은 먹 글자(--color-accent-ink, 대비 12.6:1).
+        // 비활성은 포인트색을 걷어내고 표면색으로 물러난다 — 노란색이 남으면 눌러도 되는 것처럼 읽힌다.
         default: [
-          'border border-transparent bg-primary text-primary-foreground',
-          'hover:bg-[var(--color-primary-hover)]',
-          'disabled:border-transparent disabled:bg-[var(--color-primary-disabled)] disabled:text-primary-foreground',
+          'border border-transparent bg-[var(--color-accent)] text-[var(--color-accent-ink)]',
+          'hover:bg-[var(--color-accent-hover)]',
+          'disabled:border-input disabled:bg-secondary disabled:text-muted-foreground',
         ].join(' '),
         /** 윤곽. 기본값 — 보조 동작 전반. */
         outline: [

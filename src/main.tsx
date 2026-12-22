@@ -12,6 +12,10 @@ import '@fontsource/inter/500.css'
 import '@fontsource/inter/700.css'
 import './index.css'
 import LocalApp from './local/LocalApp'
+import { applyTheme, readTheme } from './lib/theme'
+
+// 첫 렌더 전에 적용해야 다크 선택 사용자가 라이트 화면을 한 프레임 보지 않는다.
+applyTheme(readTheme())
 
 const App = import.meta.env.VITE_STORAGE_BACKEND === 'supabase' ? lazy(() => import('./App.tsx')) : LocalApp
 
