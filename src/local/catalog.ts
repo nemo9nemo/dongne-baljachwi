@@ -2,11 +2,6 @@ import source from '../../scripts/line-map/metro-seoul-source.json'
 import { lineMap, lineCodesByStationCode } from '../data/line-map'
 
 const names = new Map(source.stations.map((station) => [station.stationCode, station]))
-export const localLines = source.lines.map((line) => ({
-  code: line.lineCode,
-  name: line.name,
-  color: `var(--${line.colorToken})`
-}))
 export const catalog = lineMap.stations.map((station) => {
   const info = names.get(station.stationCode)
   return {
@@ -28,3 +23,20 @@ export function searchStations(query: string) {
         .slice(0, 12)
     : []
 }
+
+// 노선 칩은 원본 노선(분기·연장 구간이 따로 있음) 대신 같은 색 계열로 묶는다.
+// 원본대로 두면 "2호선"이 세 번, "서울 도시철도 9호선" 같은 행정 이름이 그대로 노출된다.
+const chipNames: Record<string, string> = {
+  'line-1': '1호선', 'line-2': '2호선', 'line-3': '3호선', 'line-4': '4호선', 'line-5': '5호선',
+  'line-6': '6호선', 'line-7': '7호선', 'line-8': '8호선', 'line-9': '9호선',
+  'line-sinbundang': '신분당', 'line-bundang': '수인분당', 'line-gyeongui': '경의중앙',
+  'line-airport': '공항철도', 'line-gyeongchun': '경춘', 'line-seohae': '서해',
+  'line-gyeonggang': '경강', 'line-uisinseol': '우이신설', 'line-sillim': '신림',
+  'line-gimpo': '김포골드', 'line-everline': '에버라인', 'line-uijeongbu': '의정부',
+  'line-incheon1': '인천1', 'line-incheon2': '인천2', 'line-maglev': '자기부상'
+}
+export type LineGroup = { id: string; name: string; color: string; lineCodes: string[] }
+export const lineGroups: LineGroup[] = Object.entries(chipNames).flatMap(([token, name]) => {
+  const lineCodes = source.lines.filter((line) => line.colorToken === token).map((line) => line.lineCode)
+  return lineCodes.length ? [{ id: token, name, color: `var(--${token})`, lineCodes }] : []
+})

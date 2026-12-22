@@ -9,7 +9,11 @@ export type LabelStation = {
   labelAnchor: 'top' | 'bottom' | 'left' | 'right'
   labelLines: string[]; labelPriority?: number; isTransfer: boolean
   labelOffset?: { x: number; y: number }
+  /** 상세 보기에서 사진 핀이 점 대신 그려지는 역. 이름표가 핀을 가리지 않게 더 넓게 비킨다. */
+  pinned?: boolean
 }
+/** 사진 핀 한 변의 화면 픽셀 크기. 캔버스 그리기와 이름표 충돌 검사가 같은 값을 써야 한다. */
+export const PIN_SIZE = 30
 export type PlacedLabel = { code: string; x: number; y: number; width: number; lines: string[] }
 
 export function maxZoom(baseScale: number) {
@@ -45,7 +49,10 @@ export function placeLabels(
   })).filter(p => p.px >= -100 && p.py >= -40 && p.px <= viewport.width + 100 && p.py <= viewport.height + 40)
   // 전체 보기에서는 주요 역의 이름을 우선한다. 상세 보기에서는 일반역 심볼도 피한다.
   const occupied: Box[] = scale >= DETAIL_SCALE
-    ? visible.map(p => ({ x: p.px - 5, y: p.py - 5, width: 10, height: 10 })) : []
+    ? visible.map(p => {
+      const half = p.s.pinned ? PIN_SIZE / 2 + 1 : 5
+      return { x: p.px - half, y: p.py - half, width: half * 2, height: half * 2 }
+    }) : []
   const priority = (s: LabelStation) => (s.code === selectedCode ? 100 : 0) + (s.labelPriority ?? 0) * 10 + (s.isTransfer ? 3 : 0) + (!s.dimmed ? 1 : 0)
   const candidates = visible.filter(({ s }) => s.code === selectedCode || (!s.dimmed && (scale >= DETAIL_SCALE || (s.labelPriority ?? 0) > 0)))
     .sort((a, b) => priority(b.s) - priority(a.s) || a.s.code.localeCompare(b.s.code))
@@ -53,7 +60,7 @@ export function placeLabels(
   for (const { s, px, py } of candidates) {
     const width = Math.max(...s.labelLines.map(line => [...line].reduce((w, ch) => w + (/[\uac00-\ud7a3]/.test(ch) ? 13 : 7.5), 0))) + 6
     const height = s.labelLines.length * 16 + 2
-    const gap = s.isTransfer ? 14 : 10
+    const gap = s.pinned && scale >= DETAIL_SCALE ? PIN_SIZE / 2 + 5 : s.isTransfer ? 14 : 10
     const choices: Record<LabelStation['labelAnchor'], { x: number; y: number }> = {
       top: { x: -width / 2, y: -gap - height }, bottom: { x: -width / 2, y: gap },
       left: { x: -gap - width, y: -height / 2 }, right: { x: gap, y: -height / 2 },

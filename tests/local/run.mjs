@@ -55,7 +55,7 @@ async function close(page) {
   await page.getByRole('dialog').getByRole('button', { name: '닫기', exact: true }).last().click()
 }
 async function makeRecord(page, title, photo = false) {
-  await tab(page, '노선도')
+  await tab(page, '지도')
   await page.getByRole('textbox', { name: '역 이름 검색' }).fill('성수')
   await page.locator('.local-results button').first().click()
   await page.getByRole('button', { name: '이 역에 기록 남기기 ＋', exact: true }).click()
@@ -80,10 +80,10 @@ async function visiblePhoto(page) {
   )
 }
 async function connect(host, guest) {
-  await tab(host, '내 맵·설정')
+  await tab(host, '내 정보')
   await host.getByRole('button', { name: '이 맵의 공유 코드 만들기' }).click()
   const code = (await host.getByLabel('공유 코드', { exact: true }).textContent()).trim()
-  await tab(guest, '내 맵·설정')
+  await tab(guest, '내 정보')
   await guest.getByLabel('초대받은 공유 코드').fill(code)
   await guest.getByRole('button', { name: '코드로 연결 요청' }).click()
   await host.getByTestId('pair-phrase').waitFor()
@@ -93,7 +93,7 @@ async function connect(host, guest) {
     .waitFor({ timeout: 60000 })
 }
 async function edit(page, title) {
-  await tab(page, '타임라인')
+  await tab(page, '기록')
   await page
     .locator('.local-record')
     .filter({ has: page.getByRole('heading', { name: title, exact: true }) })
@@ -129,18 +129,18 @@ try {
   await check('실제 사진 전처리·기기 저장·재시작 후 복원', async () => {
     await makeRecord(host, '성수 첫 기억', true)
     await host.reload()
-    await tab(host, '타임라인')
+    await tab(host, '기록')
     await host.getByRole('heading', { name: '성수 첫 기억', exact: true }).waitFor()
     await visiblePhoto(host)
     await host.screenshot({ path: resolve(directory, 'desktop.png'), fullPage: true })
-    await tab(host,'노선도')
+    await tab(host, '지도')
     await host.getByRole('textbox',{name:'역 이름 검색'}).fill('성수')
     await host.locator('.local-results button').first().click()
     await host.waitForTimeout(200)
     await host.screenshot({path:resolve(directory,'map-desktop.png'),fullPage:true})
   })
   await check('암호화 전체 백업 생성', async () => {
-    await tab(host, '내 맵·설정')
+    await tab(host, '내 정보')
     await host.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
     await host.getByLabel('백업 암호', { exact: true }).fill('test-passphrase-2026')
     const promise = host.waitForEvent('download')
@@ -151,7 +151,7 @@ try {
     await host.getByText('암호화 백업 파일을 만들었어요.', { exact: false }).waitFor()
   })
   await check('다른 기기에 사진 포함 백업 복원·잘못된 암호는 원본 보존', async () => {
-    await tab(guest, '내 맵·설정')
+    await tab(guest, '내 정보')
     await guest.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
     await guest.getByLabel('복원할 백업 파일').setInputFiles(downloadPath)
     await guest.getByLabel('백업 암호', { exact: true }).fill('wrong-passphrase')
@@ -160,10 +160,10 @@ try {
     await guest.getByLabel('백업 암호', { exact: true }).fill('test-passphrase-2026')
     await guest.getByRole('button', { name: '백업에서 복원', exact: true }).click()
     await guest.getByText('백업의 기록과 사진을 새 개인 맵으로 복원했어요.').waitFor()
-    await tab(guest, '타임라인')
+    await tab(guest, '기록')
     await visiblePhoto(guest)
     await guest.screenshot({ path: resolve(directory, 'mobile.png'), fullPage: true })
-    await tab(guest,'노선도')
+    await tab(guest, '지도')
     await guest.getByRole('textbox',{name:'역 이름 검색'}).fill('성수')
     await guest.locator('.local-results button').first().click()
     await guest.waitForTimeout(200)
@@ -172,7 +172,7 @@ try {
   await check('공유 코드 승인 후 실제 WebRTC 사진 전송', async () => {
     await host.getByRole('button', { name: '이 맵의 공유 코드 만들기' }).click()
     const code = (await host.getByLabel('공유 코드', { exact: true }).textContent()).trim()
-    await tab(guest, '내 맵·설정')
+    await tab(guest, '내 정보')
     await guest.getByLabel('초대받은 공유 코드').fill(code)
     await guest.getByRole('button', { name: '코드로 연결 요청' }).click()
     await host.getByTestId('pair-phrase').waitFor()
@@ -185,7 +185,7 @@ try {
     await guest
       .getByText('최신 기록과 사진을 기기에 저장했어요.', { exact: true })
       .waitFor({ timeout: 60000 })
-    await tab(guest, '타임라인')
+    await tab(guest, '기록')
     await visiblePhoto(guest)
     assert.equal(
       await guest.getByRole('button', { name: '기록 남기기 ＋', exact: true }).count(),
@@ -194,28 +194,28 @@ try {
   })
   await check('원본 변경을 받은 맵에 동기화', async () => {
     await makeRecord(host, '추가한 두 번째 기록')
-    await tab(host, '타임라인')
+    await tab(host, '기록')
     await guest
       .getByRole('heading', { name: '추가한 두 번째 기록', exact: true })
       .waitFor({ timeout: 30000 })
   })
   await check('해제하면 양쪽 개인 맵·사진 보존·독립 수정', async () => {
-    await tab(guest, '내 맵·설정')
+    await tab(guest, '내 정보')
     await guest.getByRole('button', { name: '연결 끊고 개인 맵으로' }).click()
     await guest.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor()
     await host.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor({ timeout: 20000 })
     await makeRecord(guest, '해제 뒤 나만의 기록')
-    await tab(guest, '타임라인')
+    await tab(guest, '기록')
     await visiblePhoto(guest)
-    await tab(host, '타임라인')
+    await tab(host, '기록')
     assert.equal(
       await host.getByRole('heading', { name: '해제 뒤 나만의 기록', exact: true }).count(),
       0
     )
     await host.reload()
     await guest.reload()
-    await tab(host, '타임라인')
-    await tab(guest, '타임라인')
+    await tab(host, '기록')
+    await tab(guest, '기록')
     await guest.getByRole('heading', { name: '해제 뒤 나만의 기록', exact: true }).waitFor()
     await visiblePhoto(guest)
     await visiblePhoto(host)
@@ -276,7 +276,7 @@ try {
       })
     })
     await connect(host, guest)
-    await tab(guest, '타임라인')
+    await tab(guest, '기록')
     await guest.getByText('기록 82개', { exact: true }).waitFor()
     assert.equal(
       await guest
@@ -289,7 +289,7 @@ try {
     await guest.reload()
     await host.reload()
     await makeRecord(host, '재연결 뒤의 기록')
-    await tab(guest, '타임라인')
+    await tab(guest, '기록')
     await guest
       .getByRole('heading', { name: '재연결 뒤의 기록', exact: true })
       .waitFor({ timeout: 60000 })
@@ -315,7 +315,7 @@ try {
       RTCDataChannel.prototype.send = window.originalDataSend
       delete window.originalDataSend
     })
-    await tab(host, '내 맵·설정')
+    await tab(host, '내 정보')
     await host.getByRole('button', { name: '연결 다시 시도' }).click()
     await guest
       .getByRole('heading', { name: '전송 중단 사진', exact: true })
@@ -323,14 +323,14 @@ try {
   })
   await check('연결 서버가 끊겨도 개인 맵 전환하고 복귀 후 상대에게 해제 전달', async () => {
     await guestContext.route('**/api/device-share/**', (route) => route.abort())
-    await tab(guest, '내 맵·설정')
+    await tab(guest, '내 정보')
     await guest.getByRole('button', { name: '연결 끊고 개인 맵으로' }).click()
     await guest.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor()
     await guest.getByText('상대에게 해제 사실을 전달하려면', { exact: false }).waitFor()
     await guestContext.unroute('**/api/device-share/**')
     await guest.evaluate(() => dispatchEvent(new Event('online')))
     await host.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor({ timeout: 20000 })
-    await tab(guest, '타임라인')
+    await tab(guest, '기록')
     await visiblePhoto(guest)
     assert.deepEqual(errors, [])
   })

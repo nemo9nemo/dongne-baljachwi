@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { LabelStation, PlacedLabel, Transform, Box } from './line-map-layout'
-import { clampTransform, DETAIL_SCALE, maxZoom, placeLabels, stationCandidates } from './line-map-layout'
+import { clampTransform, DETAIL_SCALE, maxZoom, PIN_SIZE, placeLabels, stationCandidates } from './line-map-layout'
 import styles from './line-map.module.css'
 
 export type MapStation = LabelStation & {
@@ -9,7 +10,10 @@ export type MapStation = LabelStation & {
   color: string
   colors: string[]
 }
-export type MapLine = { code: string; points: string; color: string; dimmed: boolean }
+/** muted: 필터로 가린 것(dimmed)과 달리, 정돈 전 노선처럼 한 단계 물러나 보여야 하는 선. */
+export type MapLine = { code: string; points: string; color: string; dimmed: boolean; muted?: boolean }
+/** 사진 핀은 이미지 디코딩 비용이 커서 화면 안의 역만, 이 개수까지만 그린다. */
+const PIN_LIMIT = 24
 export type LineMapTransform = Transform
 export type LineMapCanvasHandle = {
   reset: () => void
@@ -22,13 +26,15 @@ export type LineMapCanvasHandle = {
 type Props = {
   width: number; height: number; lines: MapLine[]; stations: MapStation[]
   riverPoints?: string
+  /** 상세 보기에서 pinned 역의 점 자리에 그릴 내용. 크기는 PIN_SIZE 화면 픽셀 기준이다. */
+  renderPin?: (station: MapStation) => ReactNode
   onSelectStation: (id: string) => void
   onAmbiguous: (stations: MapStation[]) => void
   ref?: React.Ref<LineMapCanvasHandle>
 }
 
 /** 스펙 15: 선은 공통 변환, 글자·환승 표시는 CSS 픽셀 크기를 유지한다. */
-export function LineMapCanvas({ width, height, lines, stations, riverPoints, onSelectStation, onAmbiguous, ref }: Props) {
+export function LineMapCanvas({ width, height, lines, stations, riverPoints, renderPin, onSelectStation, onAmbiguous, ref }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const layerRef = useRef<SVGGElement>(null)
   const tf = useRef<Transform>({ k: 1, tx: 0, ty: 0 })
@@ -38,14 +44,23 @@ export function LineMapCanvas({ width, height, lines, stations, riverPoints, onS
   const [labels, setLabels] = useState<PlacedLabel[]>([])
   const [detail, setDetail] = useState(false)
   const [activeCode, setActiveCode] = useState<string | null>(null)
-  const current = useRef({ stations, activeCode })
-  current.current = { stations, activeCode }
+  const [pins, setPins] = useState<string[]>([])
+  const current = useRef({ stations, activeCode, renderPin })
+  current.current = { stations, activeCode, renderPin }
   const byCode = useMemo(() => new Map(stations.map(s => [s.code, s])), [stations])
 
   const refreshLabels = useCallback(() => {
     const m = metrics.current
-    setLabels(placeLabels(current.current.stations, tf.current, m.base, m, current.current.activeCode))
-    setDetail(m.base * tf.current.k >= DETAIL_SCALE)
+    const t = tf.current, isDetail = m.base * t.k >= DETAIL_SCALE
+    setLabels(placeLabels(current.current.stations, t, m.base, m, current.current.activeCode))
+    setDetail(isDetail)
+    const onScreen = (s: MapStation) => {
+      const px = m.offsetX + (s.x * t.k + t.tx) * m.base, py = m.offsetY + (s.y * t.k + t.ty) * m.base
+      return px >= -PIN_SIZE && py >= -PIN_SIZE && px <= m.width + PIN_SIZE && py <= m.height + PIN_SIZE
+    }
+    setPins(isDetail && current.current.renderPin
+      ? current.current.stations.filter(s => s.pinned && !s.dimmed && onScreen(s)).slice(0, PIN_LIMIT).map(s => s.code)
+      : [])
   }, [])
   const apply = useCallback(() => {
     const { k, tx, ty } = tf.current
@@ -208,7 +223,7 @@ export function LineMapCanvas({ width, height, lines, stations, riverPoints, onS
     onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer} onKeyDown={moveStationFocus}>
     <g ref={layerRef}>
       {riverPoints && <polyline points={riverPoints} className={styles.river} fill="none" strokeWidth={55} strokeLinejoin="round" strokeLinecap="round" />}
-      {lines.map(line => <polyline key={line.code} points={line.points} className={`${styles.routeLine} ${line.dimmed ? styles.lineDimmed : ''}`}
+      {lines.map(line => <polyline key={line.code} points={line.points} className={`${styles.routeLine} ${line.dimmed ? styles.lineDimmed : line.muted ? styles.lineMuted : ''}`}
         fill="none" stroke={line.color} vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />)}
       {stations.map(st => <g key={st.code} transform={`translate(${st.x} ${st.y})`} data-station-code={st.code}
         className={`${styles.station} ${st.dimmed ? styles.stationDimmed : ''}`} tabIndex={st.code === tabCode ? 0 : -1} role="link"
@@ -218,20 +233,27 @@ export function LineMapCanvas({ width, height, lines, stations, riverPoints, onS
         }}>
         <g className={styles.fixedGlyph}>
           {st.code === activeCode && <circle r={13} className={styles.selectionRing} />}
+          {/* 방문한 역은 노선색 테두리 대신 포인트색 채움으로 바뀌어, 확대하지 않아도 다녀온 곳이 먼저 보인다. */}
           {st.colors.length > 1 ? <>
-            <rect x={-st.colors.length * 3.5 - 1.5} y={-5.5} width={st.colors.length * 7 + 3} height={11} rx={5.5} className={styles.transferBody} />
+            <rect x={-st.colors.length * 3.5 - 1.5} y={-5.5} width={st.colors.length * 7 + 3} height={11} rx={5.5}
+              className={st.visitCount ? styles.transferVisited : styles.transferBody} />
             {st.colors.map((color, i) => <circle key={color} cx={(i - (st.colors.length - 1) / 2) * 7} r={2.5} fill={color} />)}
-          </> : <circle r={3.5} className={styles.stationBody} stroke={st.color} strokeWidth={2} />}
-          {st.visitCount !== null && st.visitCount > 0 && <g transform="translate(6 -8)">
-            <circle r={5.5} className={styles.visitMark} />
-            <path d="M -2.5 0 L -0.5 2 L 3 -2" className={styles.visitCheck} />
-          </g>}
+          </> : st.visitCount
+            ? <circle r={5} className={styles.stationVisited} />
+            : <circle r={3.5} className={styles.stationBody} stroke={st.color} strokeWidth={2} />}
           {detail && st.visitCount !== null && st.visitCount >= 2 && <g transform="translate(14 -13)">
             <rect x={-4} y={-10} width={st.visitCount > 99 ? 29 : st.visitCount > 9 ? 22 : 15} height={16} rx={7} className={styles.countBadge} />
             <text x={3} y={2} className={styles.badgeText}>{st.visitCount > 99 ? '99+' : st.visitCount}</text>
           </g>}
         </g>
       </g>)}
+      {renderPin && <g aria-hidden="true" className={styles.pinLayer}>
+        {pins.map(code => { const station = byCode.get(code)
+          return station && <g key={code} transform={`translate(${station.x} ${station.y})`}>
+            <g className={styles.fixedLabel}>{renderPin(station)}</g>
+          </g>
+        })}
+      </g>}
       <g aria-hidden="true" className={styles.labelLayer}>
         {labels.map(label => { const station = byCode.get(label.code)
           if (!station) return null

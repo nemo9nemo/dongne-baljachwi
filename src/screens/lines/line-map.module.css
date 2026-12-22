@@ -21,6 +21,7 @@
 /* 스펙 15: 글자 크기는 유지하고 표시 밀도는 캔버스의 충돌 검사로 제어한다. */
 .routeLine { stroke-width: var(--map-line-width, 1.5px); }
 .lineDimmed, .stationDimmed { opacity: .18; }
+.lineMuted { opacity: .4; }
 .river { stroke: var(--map-river-color); opacity: .75; }
 .station { pointer-events: none; outline: none; }
 .station:focus-visible .selectionRing { stroke-width: 3px; }
@@ -28,13 +29,14 @@
 .fixedLabel { transform: scale(var(--map-inverse-scale, 1)); }
 .stationBody { fill: var(--color-surface); }
 .transferBody { fill: var(--color-surface); stroke: var(--color-text-muted); stroke-width: 1.2px; }
+.stationVisited { fill: var(--color-accent); stroke: var(--color-text); stroke-width: 1.5px; }
+.transferVisited { fill: var(--color-accent); stroke: var(--color-text); stroke-width: 1.5px; }
+.pinLayer { pointer-events: none; }
 .selectionRing { fill: none; stroke: var(--color-focus); stroke-width: 2px; }
-.visitMark { fill: var(--color-text); stroke: var(--color-surface); stroke-width: 1.5px; }
-.visitCheck { fill: none; stroke: var(--color-bg); stroke-width: 1.5px; stroke-linecap: round; stroke-linejoin: round; }
 .countBadge { fill: var(--color-text); stroke: var(--color-surface); stroke-width: 1px; }
 .badgeText { font-size: var(--font-size-xs); font-weight: var(--font-weight-bold); fill: var(--color-bg); }
 .labelLayer { pointer-events: none; }
-.label { fill: var(--color-text); font-family: var(--font-sans); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); stroke: var(--color-surface); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke fill; }
+.label { fill: var(--color-text); font-family: var(--font-sans); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); stroke: var(--color-label-halo); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke fill; }
 .selectedLabel { font-weight: var(--font-weight-bold); }
 
 /* 노선도가 화면의 주 영역을 차지하고 탐색 도구는 별도 패널에 모인다. */

@@ -19,7 +19,8 @@ import {
   type LocalRecord,
   type StoredPhoto
 } from './model'
-import { getPhoto, getState, mutate } from './storage'
+import { getState, mutate } from './storage'
+import { usePhotoUrl } from './use-photo-url'
 import { errorMessage } from './ui-utils'
 
 export function Photo({
@@ -35,22 +36,7 @@ export function Photo({
   onClick?: () => void
   thumbnail?: boolean
 }) {
-  const [url, setUrl] = useState<string | null>(null)
-  useEffect(() => {
-    let alive = true,
-      owned: string | undefined
-    void (blob ? Promise.resolve(blob) : id ? getPhoto(id, thumbnail) : Promise.resolve(null))
-      .then((value) => {
-        if (!alive || !value) return
-        owned = URL.createObjectURL(value)
-        setUrl(owned)
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-      if (owned) URL.revokeObjectURL(owned)
-    }
-  }, [id, blob, thumbnail])
+  const url = usePhotoUrl(id, thumbnail, blob)
   const content = url ? (
     <img src={url} alt={alt} loading="lazy" />
   ) : (
@@ -62,6 +48,34 @@ export function Photo({
     </button>
   ) : (
     <div className="local-photo">{content}</div>
+  )
+}
+export function RecordCard({ record, onOpen }: { record: LocalRecord; onOpen: () => void }) {
+  const station = stationByCode.get(record.stationCode)?.name
+  return (
+    <article className="local-record">
+      <button type="button" className="local-record-open" onClick={onOpen}>
+        {record.photos[0] && (
+          <Photo thumbnail id={record.photos[0].id} alt={`${record.place || station} 대표 사진`} />
+        )}
+        <div>
+          <span className="local-eyebrow">
+            {record.date.replaceAll('-', '.')} · {station}역
+          </span>
+          <h3>{record.place || station}</h3>
+          <p>{record.note || '이곳에 발자취를 남겼어요.'}</p>
+          {record.tags.length > 0 && (
+            <span className="local-tags">
+              {record.tags
+                .slice(0, 3)
+                .map((tag) => '#' + tag)
+                .join(' ')}
+            </span>
+          )}
+        </div>
+        <span aria-hidden="true">↗</span>
+      </button>
+    </article>
   )
 }
 export function Modal({

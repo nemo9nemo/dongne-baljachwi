@@ -222,6 +222,11 @@
   --app-frame-width: 480px;
   --map-frame-width: 1440px;
   --map-sidebar-width: 280px;
+  /* 2026-12-22 개편 레이아웃: 데스크톱 왼쪽 레일, 역 시트(오른쪽 패널) 너비, 기록·내 정보 본문 최대 너비 */
+  --rail-width: 84px;
+  --sheet-width: 360px;
+  --content-width: 880px;
+  --nav-height: 56px;
   --map-river-color: #d8eaf3;
   --app-frame-max-height: 900px;
   /* 프레임은 이 시스템에서 가장 큰 카드다 — 카드 반경(15px)을 그대로 쓴다(이전 28px 폐기). */
