@@ -29,3 +29,35 @@
 ## 두 번째 휴대폰 또는 별도 기기가 필요한 항목
 
 운영 HTTPS 공유 서버가 준비된 뒤 코드 발급·양쪽 확인·승인, 사진 전송, 다른 통신망, 전송 중단·재연결, 원본 오프라인, 오프라인 해제 재전달, 해제 후 양쪽 독립 수정, 실제 새 기기 백업 복원을 검증한다. PC 브라우저와 휴대폰 조합은 교차 환경 검증에 쓸 수 있지만 두 휴대폰 검증 완료로 표시하지 않는다.
+
+## 개발 PC(Windows)에서 에뮬레이터 자동 검증 (2026-12-22 구성)
+
+CI(`.github/workflows/android.yml`의 `emulator-qa`)와 같은 7개 시나리오를 개발 PC에서 돌린다. 첫 구성 후 한 번에 약 1분 30초 걸린다.
+
+구성(한 번만):
+- JDK 21: Eclipse Temurin(`winget install EclipseAdoptium.Temurin.21.JDK`). 설치기가 `JAVA_HOME`을 잡는다.
+- Android SDK: `%LOCALAPPDATA%\Android\Sdk`. platform-tools, build-tools 36, platforms;android-36에 더해 `emulator`, `system-images;android-35;google_apis;x86_64`를 설치했다.
+- 사용자 환경 변수: `ANDROID_HOME`과 `PATH`(platform-tools, emulator).
+- AVD `dbj-api35`: API 35, google_apis, x86_64, RAM 2048MB, 2코어. Windows 하이퍼바이저 플랫폼(WHPX) 가속을 쓴다(`emulator -accel-check`).
+- TURN: coturn은 Windows용 배포가 없어 Docker Desktop의 `coturn/coturn:4.7` 컨테이너로 띄운다. 테스트가 Windows이면 알아서 컨테이너를 띄우고 끝나면 멈춘다. Docker Desktop은 실행 중이어야 한다.
+- 두 번째 기기 역할의 Chromium: `npx playwright install chromium`.
+
+실행:
+
+```powershell
+emulator -avd dbj-api35 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 2048 -cores 2
+```
+
+```powershell
+npm run android:apk
+```
+
+```powershell
+npm run test:android
+```
+
+주의:
+- 테스트는 에뮬레이터인지 확인한 뒤 앱을 지우고 새로 설치한다. 같은 에뮬레이터로 여러 번 돌려도 이전 실행의 기록이 남지 않는다.
+- coturn 컨테이너의 중계 주소를 127.0.0.1로 고정하면 집 회선처럼 STUN이 공인 주소를 돌려주는 환경에서 WebRTC 연결이 맺어지지 않는다. 그래서 Windows에서는 중계 주소를 컨테이너가 고르게 둔다(`tests/android/run.mjs` 주석 참고).
+- coturn을 `-V`(매우 자세한 로그)로 띄우면 로그가 쏟아져 앞 시나리오가 시간 초과로 실패할 수 있다. 진단할 때만 `-v`를 쓴다.
+
