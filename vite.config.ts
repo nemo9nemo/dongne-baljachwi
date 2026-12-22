@@ -16,7 +16,7 @@ export default defineConfig({
   }],
   build: {
     rolldownOptions: {
-      input: { app: fileURLToPath(new URL('./index.html', import.meta.url)), mockup: fileURLToPath(new URL('./design/mockup.html', import.meta.url)) },
+      input: { app: fileURLToPath(new URL('./index.html', import.meta.url)), privacy: fileURLToPath(new URL('./privacy.html', import.meta.url)), mockup: fileURLToPath(new URL('./design/mockup.html', import.meta.url)) },
     },
   },
   resolve: {

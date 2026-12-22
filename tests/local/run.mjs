@@ -428,6 +428,26 @@ try {
     assert.equal(await card.count(), 0)
     assert.deepEqual(errors, [])
   })
+  await check('내 정보에서 개인정보 처리방침을 앱 위 층으로 열고 닫음', async () => {
+    await tab(solo, '내 정보')
+    await solo.getByRole('link', { name: '개인정보 처리방침', exact: true }).click()
+    const layer = solo.getByRole('dialog', { name: '개인정보 처리방침' })
+    await layer.waitFor()
+    const policy = solo.frameLocator('iframe[title="개인정보 처리방침 본문"]')
+    await policy.getByRole('heading', { name: '한눈에 보기' }).waitFor()
+    // 층 안에서 '돌아가기'를 누르면 앱이 겹쳐 뜨므로 숨겨져 있어야 한다.
+    assert.equal(await policy.getByRole('link', { name: /돌아가기/ }).isVisible(), false)
+    assert.equal(solo.url().endsWith('#settings'), true)
+    await solo.screenshot({ path: resolve(directory, 'privacy-360.png') })
+    await solo.keyboard.press('Escape')
+    await layer.waitFor({ state: 'detached' })
+    // 공개 URL로 직접 열면 웹 사용자를 위한 돌아가기 링크가 보인다.
+    const page = await solo.context().newPage()
+    await page.goto(new URL('/privacy.html', solo.url()).href)
+    await page.getByRole('link', { name: /돌아가기/ }).waitFor()
+    await page.close()
+    assert.deepEqual(errors, [])
+  })
   console.log(JSON.stringify({ passed, artifacts: directory }))
 } catch (error) {
   console.error(error)

@@ -1,0 +1,104 @@
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-normal);
+}
+
+/* 긴 글이라 읽기 폭을 제한하고, Android 상태 표시줄·제스처 영역에 글이 붙지 않게 안전 영역을 더한다. */
+.policy {
+  box-sizing: border-box;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: calc(var(--space-6) + env(safe-area-inset-top)) var(--space-4)
+    calc(var(--space-12) + env(safe-area-inset-bottom));
+}
+
+.policy-back {
+  display: inline-block;
+  padding: var(--space-2) 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  text-decoration: none;
+}
+
+.policy h1 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-tight);
+}
+
+.policy-meta {
+  margin: 0 0 var(--space-6);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.policy section {
+  margin-top: var(--space-8);
+}
+
+.policy h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-tight);
+}
+
+.policy h3 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--font-size-md);
+}
+
+.policy p,
+.policy ul {
+  margin: 0 0 var(--space-2);
+}
+
+.policy ul {
+  padding-left: var(--space-6);
+}
+
+.policy li + li {
+  margin-top: var(--space-1);
+}
+
+.policy-summary {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.policy-summary ul {
+  margin: 0;
+}
+
+.policy-contact {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+
+.policy-contact dt {
+  color: var(--color-text-muted);
+}
+
+.policy-contact dd {
+  margin: 0;
+}
+
+.policy a:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.embedded .policy-back {
+  display: none;
+}
+
+.embedded .policy {
+  padding-top: var(--space-2);
+}

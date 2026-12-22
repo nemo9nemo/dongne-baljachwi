@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
 import { Button } from '../components/ui/button'
 import { todayKst } from '../lib/format-date'
 import { newMap, type LocalMap, type LocalState } from './model'
 import { getState, mutate, requestPersistence } from './storage'
 import { createBackup, restoreBackup } from './backup'
 import { createShare, DeviceShare, disconnectShare, joinShare, type ShareStatus } from './sharing'
-import { ConfirmDialog, Modal } from './components'
+import { ConfirmDialog, Layer, Modal } from './components'
 import { catalog } from './catalog'
 import { localTime } from './ui-utils'
 import { exportBackup, isNativeDevice, sharingEnabled } from './platform'
@@ -33,7 +34,8 @@ export function Settings({ state, map, status, connection, busy, error, perform,
   const [password, setPassword] = useState(''),
     [restoreFile, setRestoreFile] = useState<File | null>(null),
     [persisted, setPersisted] = useState<boolean | null>(null),
-    [backupDialog, setBackupDialog] = useState(false)
+    [backupDialog, setBackupDialog] = useState(false),
+    [policy, setPolicy] = useState(false)
   const [rename, setRename] = useState(map.title),
     [backupScope, setBackupScope] = useState('all'),
     [backupStart, setBackupStart] = useState(''),
@@ -360,6 +362,24 @@ export function Settings({ state, map, status, connection, busy, error, perform,
           </p>
         </div>
       </section>
+      <section className="local-me-section" aria-labelledby="me-about">
+        <h2 id="me-about">앱 정보</h2>
+        <div className="local-me-card">
+          {/* 빌드에 함께 들어가는 페이지라 Android에서도 오프라인으로 열린다(스토어 심사의 앱 내 진입점 요건).
+              페이지를 이동하지 않고 앱 위 층에서 연다: Android에서 앱 페이지를 떠났다 돌아오면 이전 페이지가 연
+              SQLite 연결이 남아 앱이 '불러오고 있어요'에서 멈춘다. */}
+          <a
+            className="local-me-link"
+            href="/privacy.html"
+            onClick={(event) => {
+              event.preventDefault()
+              setPolicy(true)
+            }}
+          >
+            개인정보 처리방침
+          </a>
+        </div>
+      </section>
       {ask === 'disconnect' && (
         <ConfirmDialog
           title="연결을 끊을까요?"
@@ -398,6 +418,22 @@ export function Settings({ state, map, status, connection, busy, error, perform,
             )
           }}
         />
+      )}
+      {policy && (
+        <Layer onClose={() => setPolicy(false)}>
+          <div className="local-layer-bar">
+            <button
+              type="button"
+              className="local-icon-button"
+              aria-label="닫기"
+              onClick={() => setPolicy(false)}
+            >
+              ←
+            </button>
+            <Dialog.Title className="local-layer-name">개인정보 처리방침</Dialog.Title>
+          </div>
+          <iframe className="local-policy-frame" src="/privacy.html" title="개인정보 처리방침 본문" />
+        </Layer>
       )}
       {backupDialog && (
         <Modal
