@@ -344,8 +344,8 @@ export function Settings({ state, map, status, connection, busy, error, perform 
             </Button>
           </div>
           <p className="local-muted">
-            허용되어도 사용자가 저장 데이터를 지우면 삭제돼요. 공유는 승인한 맵만 전송해요. 광고
-            SDK는 아직 연결되지 않았어요.
+            허용되어도 앱을 지우거나 저장 데이터를 지우면 기록이 삭제돼요. 휴대폰을 바꿀 때는
+            암호화 백업 파일로 옮겨 주세요. 공유는 승인한 맵만 전송해요.
           </p>
         </div>
       </section>
