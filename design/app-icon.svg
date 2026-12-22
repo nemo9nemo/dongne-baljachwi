@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- 동네 발자취 앱 표시(적응형 아이콘 전경, 108dp 격자). 바탕(연노랑)은 런처가 따로 깐다.
+       노선도와 같은 수평·45°로 꺾인 선 하나 위에, 다녀온 역(가운데가 찬 큰 원)과 출발 역(작은 빈 원).
+       가운데 72dp 안전 영역(반지름 33) 안에 모두 들어가야 원형·물방울 마스크에서도 잘리지 않는다. -->
+  <path d="M30 66 H44 L60 50 H70" fill="none" stroke="#1d1d1b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30" cy="66" r="5.5" fill="#ffffff" stroke="#1d1d1b" stroke-width="3"/>
+  <circle cx="70" cy="50" r="10.5" fill="#ffffff" stroke="#1d1d1b" stroke-width="4"/>
+  <circle cx="70" cy="50" r="4.5" fill="#1d1d1b"/>
+</svg>
