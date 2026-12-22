@@ -51,7 +51,9 @@
 - 스펙 `docs/specs/15-reference-style-line-map.md`에 정돈 규칙을 반영한다.
 - 완료 기준: 생성 → 검사 통과, 정돈 노선이 수평·수직·45°만 사용, 기존 노선·역 수 불변.
 
-### 3단계 — 화면 골격과 지도 (developer-frontend)
+### 3단계 — 화면 골격과 지도 (developer-frontend) — 완료 2026-12-22
+> 적용 결과: `LocalApp.tsx`를 `AppShell`·`MapScreen`·`RecordsScreen`·`RecordDetail`로 나눴다(`RecordEditor`는 4단계에서 `RecordForm`을 대체하며 만든다). 탭 이름은 지도·기록·내 정보로 바꾸고 해시(`#timeline`·`#settings`)는 유지했다. 노선 칩은 색 계열 24개로 묶었다(`catalog.ts`의 `lineGroups`). 사진 핀은 `LineMapCanvas`의 `renderPin`으로 그리며 상세 보기에서 화면 안 24개까지만 로드한다. 방문 역은 포인트색 채움으로 바뀌었다(공유 캔버스라 Supabase 화면에도 적용). 통합 테스트는 탭 이름만 갱신했다. 4·5단계 대상인 기록·내 정보 본문의 `local.css` px 리터럴은 남아 있다.
+
 - `src/local/LocalApp.tsx`(632줄)를 분리한다: `AppShell`(하단 탭/레일), `MapScreen`, `RecordsScreen`, `MeScreen`, `RecordDetail`, `RecordEditor`. 저장·공유 로직(`storage.ts`, `sharing.ts`, `backup.ts`)은 건드리지 않는다.
 - 지도 화면: 전체 화면 캔버스, 상단 오버레이(검색·"N곳" 요약), 노선 칩(드롭다운 교체 — 같은 색 계열 묶음으로 "2호선"이 중복되는 문제와 "서울 도시철도 9호선" 같은 원본 이름 정리), 줌 컨트롤, 방문 여부 기반 선·역 스타일, 이름표 단계.
 - 역 시트: 모바일 하단 시트, 데스크톱 오른쪽 패널. 스탬프, 기록 목록, 기록 남기기 버튼. 포커스 이동·Esc·스크린리더 이름을 챙긴다.
