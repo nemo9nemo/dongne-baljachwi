@@ -12,6 +12,7 @@ import { MapScreen } from './MapScreen'
 import { RecordsScreen } from './RecordsScreen'
 import { RecordDetail } from './RecordDetail'
 import { RecordEditor } from './RecordEditor'
+import { listenAndroidBack } from './back-button'
 import './local.css'
 
 const tabFromHash = (): Tab =>
@@ -75,6 +76,7 @@ function DeviceApp({ state }: { state: LocalState }) {
       removeEventListener('popstate', pop)
     }
   }, [])
+  useEffect(listenAndroidBack, [])
   // 같은 문구가 연달아 와도(예: 새 기록 저장 직후 수정 저장) 새 알림으로 다시 띄우고
   // 타이머도 다시 잰다. 문구만 상태로 두면 값이 같아 갱신이 일어나지 않는다.
   const noticeId = useRef(0)

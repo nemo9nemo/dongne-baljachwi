@@ -55,7 +55,10 @@ async function check(name, action) {
 async function openNative() {
   await device.shell(`am force-stop ${pkg}`)
   await device.shell(`am start -W -n ${pkg}/.MainActivity`)
-  const view = await device.webView({ pkg, timeout: 45000 })
+  // 새 프로세스의 WebView에 소켓 이름(pid)으로 붙는다. 패키지 이름으로 찾으면 Playwright가 기억해 둔
+  // 이전 프로세스의 WebView를 돌려줄 때가 있어, 스크린샷 도중 'Target page closed'로 실패했다.
+  const pid = (await device.shell(`pidof ${pkg}`)).toString().trim().split(/\s+/)[0]
+  const view = await device.webView({ socketName: `webview_devtools_remote_${pid}` }, { timeout: 45000 })
   const next = await view.page()
   page = next
   next.setDefaultTimeout(30000)
@@ -133,7 +136,8 @@ try {
     await tab(page, '기록')
     await page.getByRole('heading', { name: '가상 기기 첫 기록', exact: true }).waitFor()
     await photos(page)
-    await page.screenshot({ path: resolve(output, 'native-persisted.png'), fullPage: true })
+    // fullPage는 WebView 화면 크기를 바꿔 찍는데, Android WebView에서는 그 도중 연결이 끊겨 실패하는 일이 잦다.
+    await page.screenshot({ path: resolve(output, 'native-persisted.png') })
   })
   await check('동일 서명 APK 덮어 설치 뒤 데이터 유지', async () => {
     await device.installApk(apk)
@@ -141,6 +145,35 @@ try {
     await tab(page, '기록')
     await page.getByRole('heading', { name: '가상 기기 첫 기록', exact: true }).waitFor()
     await photos(page)
+  })
+  await check('하드웨어 뒤로가기는 쓰던 기록을 지키고 열린 창부터 닫음', async () => {
+    // @capacitor/app 처리 전에는 뒤로가기 한 번에 앱이 꺼져 쓰던 기록이 확인 없이 사라졌다.
+    const back = async () => {
+      await device.shell('input keyevent 4')
+      await page.waitForTimeout(800)
+    }
+    const inApp = async () =>
+      (await device.shell('dumpsys activity activities | grep -m1 topResumedActivity')).toString().includes(pkg)
+    await tab(page, '지도')
+    await page.getByRole('textbox', { name: '역 이름 검색' }).fill('성수')
+    await page.locator('.local-results button').first().click()
+    await page.getByRole('button', { name: '이 역에 기록 남기기 ＋', exact: true }).click()
+    await page.getByLabel('장소 이름', { exact: false }).fill('뒤로가기 확인')
+    // 소프트 키보드가 떠 있으면 첫 뒤로가기는 키보드만 닫는다. 포커스를 빼고 키보드가 남아 있으면 먼저 닫는다.
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.waitForTimeout(500)
+    if ((await device.shell('dumpsys input_method | grep -m1 mInputShown')).toString().includes('mInputShown=true')) await back()
+    await back()
+    assert(await inApp(), '편집 중 뒤로가기에 앱이 꺼짐')
+    await page.getByRole('alertdialog').getByRole('button', { name: '나가기' }).click()
+    await page.getByRole('dialog').waitFor({ state: 'detached' })
+    await back()
+    assert.equal(await page.locator('.local-sheet:not(.local-start)').count(), 0, '역 시트가 닫히지 않음')
+    assert(await inApp(), '역 시트에서 뒤로가기에 앱이 꺼짐')
+    // 탭을 옮겨 온 기록이 있으면 이전 탭으로 먼저 돌아가고, 더 돌아갈 곳이 없을 때 앱을 내린다.
+    for (let i = 0; i < 4 && (await inApp()); i++) await back()
+    assert(!(await inApp()), '첫 화면에서 뒤로가기가 앱을 내리지 않음')
+    page = await openNative()
   })
   let backup
   await check('네이티브 암호화 백업 파일·공유 시트 생성', async () => {
