@@ -193,6 +193,7 @@ try {
   await check('연결 해제 뒤 양쪽 사본 보존·독립 작성', async () => {
     await tab(page, '내 정보')
     await page.getByRole('button', { name: '연결 끊고 개인 맵으로' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '연결 끊기', exact: true }).click()
     await guest.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor()
     await makeRecord(page, 'Android 독립 기록')
     await makeRecord(guest, '브라우저 독립 기록')

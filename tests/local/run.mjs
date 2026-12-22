@@ -202,6 +202,7 @@ try {
   await check('해제하면 양쪽 개인 맵·사진 보존·독립 수정', async () => {
     await tab(guest, '내 정보')
     await guest.getByRole('button', { name: '연결 끊고 개인 맵으로' }).click()
+    await guest.getByRole('alertdialog').getByRole('button', { name: '연결 끊기', exact: true }).click()
     await guest.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor()
     await host.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor({ timeout: 20000 })
     await makeRecord(guest, '해제 뒤 나만의 기록')
@@ -327,6 +328,7 @@ try {
     await guestContext.route('**/api/device-share/**', (route) => route.abort())
     await tab(guest, '내 정보')
     await guest.getByRole('button', { name: '연결 끊고 개인 맵으로' }).click()
+    await guest.getByRole('alertdialog').getByRole('button', { name: '연결 끊기', exact: true }).click()
     await guest.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor()
     await guest.getByText('상대에게 해제 사실을 전달하려면', { exact: false }).waitFor()
     await guestContext.unroute('**/api/device-share/**')

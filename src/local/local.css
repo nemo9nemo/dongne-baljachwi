@@ -473,8 +473,8 @@
   }
 }
 .local-eyebrow {
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-size: var(--font-size-2xs);
+  letter-spacing: 0.04em;
   color: var(--color-text-muted);
 }
 :is(.local-app, .local-dialog, .local-layer) :is(input, textarea, select) {
@@ -527,99 +527,159 @@
   font-size: var(--font-size-2xs);
   text-align: center;
 }
-.local-filters {
+/* ── 2026-12-22 개편 5단계: 내 정보 ─────────────────────────────── */
+.local-me {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 20px;
+  gap: var(--space-6);
 }
-.local-filters label {
-  display: grid;
-  gap: 6px;
-  font-size: 11px;
-}
-.local-settings {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px;
-}
-.local-theme {
+.local-me-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: var(--space-2);
+  margin: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.local-me-stats > div {
+  padding: var(--space-4);
+}
+.local-me-stats > div + div {
+  border-left: 1px solid var(--color-border);
+}
+.local-me-stats dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-2xs);
+}
+.local-me-stats dd {
+  margin: 0;
+  font-family: var(--font-numeric);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+}
+.local-me-stats small {
+  margin-left: calc(var(--space-1) / 2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.local-me-section h2 {
+  margin: 0 0 var(--space-2) var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+}
+.local-me-card {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.local-me-card > p {
+  font-size: var(--font-size-sm);
+}
+.local-me-card > .local-muted {
+  font-size: var(--font-size-xs);
+}
+.local-theme {
+  width: 100%;
 }
 .local-theme button {
-  min-height: var(--touch-target);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
+  flex: 1;
 }
 /* 선택은 색만으로 알리지 않는다 — 포인트색 채움에 더해 굵기와 먹색 테두리를 함께 바꾼다. */
 .local-theme button[aria-pressed='true'] {
-  background: var(--color-accent);
-  border-color: var(--color-accent-ink);
-  color: var(--color-accent-ink);
   font-weight: var(--font-weight-bold);
 }
-.local-settings-card {
-  padding: 24px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-card);
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  min-width: 0;
+.local-inline-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
 }
-.local-settings-card h2 {
-  font-size: 18px;
-  font-weight: 700;
-}
-.local-settings-card p {
-  font-size: 12px;
-  line-height: 1.9;
-}
-.local-settings-card .local-form + .local-form {
-  padding-top: 20px;
+.local-inline-form + .local-inline-form,
+.local-me-card > .local-inline-form:first-child + * {
+  padding-top: var(--space-3);
   border-top: 1px solid var(--color-border);
+}
+.local-inline-form label,
+.local-me-field {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+}
+.local-inline-form .local-muted,
+.local-me-field small {
+  font-weight: var(--font-weight-regular);
+}
+.local-inline-form button {
+  min-height: calc(var(--space-12) - var(--space-1));
+  padding: 0 var(--space-4);
+  font-size: var(--font-size-sm);
+}
+.local-me-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--font-size-sm);
+}
+.local-me-row button {
+  white-space: nowrap;
+}
+.local-me-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+.local-me-code {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-control);
+  text-align: center;
 }
 .local-code {
   font-family: var(--font-numeric);
-  font-size: 25px;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
   letter-spacing: 0.1em;
   overflow-wrap: anywhere;
 }
+/* 백업·복원 대화상자 */
+.local-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+.local-filters label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+}
 .local-form {
   display: grid;
-  gap: 18px;
+  gap: var(--space-4);
 }
 .local-form label,
 .local-field {
-  font-size: 12px;
+  position: relative;
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
 }
 .local-form small,
 .local-field small {
-  font-size: 10px;
   color: var(--color-text-muted);
+  font-size: var(--font-size-2xs);
 }
-.local-form textarea {
-  resize: vertical;
-}
-.local-form summary {
-  font-size: 12px;
-  cursor: pointer;
-  margin-bottom: 12px;
-}
-.local-field {
-  position: relative;
-}
-.local-field > .local-results {
-  position: relative;
-  margin: 0;
+.local-form hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--color-border);
 }
 /* ── 2026-12-22 개편 4단계: 대화상자·층·기록 화면 ───────────────── */
 .local-overlay {
@@ -1163,14 +1223,15 @@
   object-fit: contain;
 }
 .local-loading {
-  padding: 60px 24px;
-  max-width: 600px;
+  max-width: var(--content-width);
   margin: auto;
   display: grid;
-  gap: 18px;
+  gap: var(--space-4);
+  padding: var(--space-12) var(--space-6);
 }
 .local-loading h1 {
-  font-size: 24px;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
 }
 .local-sr {
   position: absolute;
@@ -1178,24 +1239,6 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-@media (max-width: 800px) {
-  .local-settings {
-    grid-template-columns: 1fr;
-  }
-  .local-settings-card {
-    padding: 20px;
-  }
-  .local-filters {
-    grid-template-columns: 1fr 1fr;
-  }
-  .local-dialog {
-    padding: 22px;
-    max-height: calc(100dvh - 24px);
-  }
-  .local-code {
-    font-size: 23px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .local-app *,
