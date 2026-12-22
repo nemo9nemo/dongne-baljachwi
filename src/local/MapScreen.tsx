@@ -23,7 +23,7 @@ const SUGGESTED = ['성수', '홍대입구', '강남', '잠실', '여의도']
 const fallbackColor = 'var(--color-text)'
 
 function MapPin({ photoId }: { photoId: string }) {
-  const url = usePhotoUrl(photoId, true),
+  const { url } = usePhotoUrl(photoId, true),
     half = PIN_SIZE / 2
   return (
     <g>

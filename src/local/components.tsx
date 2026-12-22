@@ -19,11 +19,14 @@ export function Photo({
   onClick?: () => void
   thumbnail?: boolean
 }) {
-  const url = usePhotoUrl(id, thumbnail, blob)
+  const { url, failed } = usePhotoUrl(id, thumbnail, blob)
+  // 읽는 중에는 빈 칸(배경색)만 두고, 실제로 읽지 못했을 때만 안내한다.
   const content = url ? (
     <img src={url} alt={alt} loading="lazy" />
-  ) : (
+  ) : failed ? (
     <span className="local-photo-missing">사진을 읽을 수 없어요</span>
+  ) : (
+    <span className="local-photo-loading" role="img" aria-label={alt + ' 불러오는 중'} />
   )
   return onClick ? (
     <button type="button" className="local-photo" onClick={onClick} aria-label={alt + ' 크게 보기'}>
