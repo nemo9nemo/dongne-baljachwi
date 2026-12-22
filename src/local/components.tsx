@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Button } from '../components/ui/button'
-import { lineGroupsOf, stationByCode } from './catalog'
+import { lineGroupsOf, stationByCode, stationLabel } from './catalog'
 import type { LocalRecord } from './model'
 import { usePhotoUrl } from './use-photo-url'
 import { weekdayOf } from './ui-utils'
@@ -65,7 +65,7 @@ export function RecordRow({
             {context === 'list' ? (
               <>
                 <i style={{ background: color }} aria-hidden="true" />
-                {station?.name}역
+                {station && stationLabel(station.name)}
               </>
             ) : (
               `${record.date.slice(0, 4)}년 ${Number(record.date.slice(5, 7))}월`

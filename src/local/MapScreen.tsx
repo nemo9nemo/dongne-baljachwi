@@ -250,7 +250,7 @@ export function MapScreen({
             <div>
               <h2 id="local-sheet-title" ref={sheetHeading} tabIndex={-1}>
                 {station.name}
-                <small>역</small>
+                {!station.name.endsWith('역') && <small>역</small>}
               </h2>
               <p className="local-sheet-lines">
                 {groupsOf(station.lineCodes).map((item) => (

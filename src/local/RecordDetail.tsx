@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import { lineGroupsOf, stationByCode } from './catalog'
+import { lineGroupsOf, stationByCode, stationLabel } from './catalog'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
 import { ConfirmDialog, Layer, Modal, Photo } from './components'
@@ -100,7 +100,7 @@ export function RecordDetail({
           <p className="local-detail-meta">
             <span>
               <i style={{ background: color }} aria-hidden="true" />
-              {station?.name}역
+              {station && stationLabel(station.name)}
             </span>
             <span>
               {record.date.replaceAll('-', '.')} ({weekdayOf(record.date)})

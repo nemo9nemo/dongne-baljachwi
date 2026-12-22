@@ -9,7 +9,7 @@ import {
   rejectionOf
 } from '../lib/image-preparation'
 import { todayKst } from '../lib/format-date'
-import { lineGroupsOf, searchStations, stationByCode } from './catalog'
+import { lineGroupsOf, searchStations, stationByCode, stationLabel } from './catalog'
 import {
   digest,
   isReadOnly,
@@ -310,7 +310,7 @@ export function RecordEditor({
                     style={{ background: lineGroupsOf(selected.lineCodes)[0]?.color }}
                     aria-hidden="true"
                   />
-                  {selected.name}역
+                  {stationLabel(selected.name)}
                 </>
               ) : (
                 '역을 선택해주세요'

@@ -14,6 +14,9 @@ export const catalog = lineMap.stations.map((station) => {
   }
 })
 export const stationByCode = new Map(catalog.map((station) => [station.code, station]))
+// 원천 데이터에는 '능곡역'처럼 이미 '역'이 붙은 이름과 '성수'처럼 안 붙은 이름이 섞여 있다.
+// 화면에서 '능곡역역'이 되지 않도록 없을 때만 붙인다.
+export const stationLabel = (name: string) => (name.endsWith('역') ? name : name + '역')
 
 export function searchStations(query: string) {
   const normalized = query.trim().replace(/역$/, '').normalize('NFC').toLocaleLowerCase('ko')
