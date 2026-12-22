@@ -12,6 +12,11 @@ if (mode !== 'debug' && mode !== 'release') {
 }
 /** @type {NodeJS.ProcessEnv} */
 const env = { ...process.env, VITE_STORAGE_BACKEND: 'local' }
+if (mode === 'release' && !env.VITE_SHARE_SERVER) {
+  // 운영 공유 서버 주소 없이 만든 출시 앱은 공유가 동작하지 않으므로 메뉴를 숨긴다.
+  env.VITE_SHARING = 'off'
+  console.log('VITE_SHARE_SERVER가 없어 공유 메뉴를 숨긴 출시 빌드를 만듭니다.')
+}
 if (mode === 'release') {
   // 개발자별 비밀 파일은 저장소 밖에 둔다. CI에서는 환경 변수로 같은 값을 주입할 수 있다.
   const configPath = env.BALJACHWI_ANDROID_SIGNING_FILE ||

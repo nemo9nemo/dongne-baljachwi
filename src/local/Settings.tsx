@@ -8,7 +8,7 @@ import { createShare, DeviceShare, disconnectShare, joinShare, type ShareStatus 
 import { ConfirmDialog, Modal } from './components'
 import { catalog } from './catalog'
 import { localTime } from './ui-utils'
-import { exportBackup, isNativeDevice } from './platform'
+import { exportBackup, isNativeDevice, sharingEnabled } from './platform'
 import { readTheme, saveTheme, type ThemeMode } from '../lib/theme'
 
 const themeLabels: Record<ThemeMode, string> = { system: '시스템', light: '라이트', dark: '다크' }
@@ -21,8 +21,10 @@ type Props = {
   busy: boolean
   error: string
   perform: (action: () => Promise<void>, success?: string) => Promise<void>
+  /** 기록 탭의 백업 알림에서 '지금 백업'을 누를 때마다 1씩 오른다. 오르면 백업 창을 연다. */
+  backupRequest: number
 }
-export function Settings({ state, map, status, connection, busy, error, perform }: Props) {
+export function Settings({ state, map, status, connection, busy, error, perform, backupRequest }: Props) {
   const [theme, setTheme] = useState<ThemeMode>(readTheme)
   const [server, setServer] = useState(import.meta.env.VITE_SHARE_SERVER ?? ''),
     [code, setCode] = useState(''),
@@ -38,6 +40,12 @@ export function Settings({ state, map, status, connection, busy, error, perform 
     [backupEnd, setBackupEnd] = useState('')
   const [ask, setAsk] = useState<'delete-map' | 'disconnect' | null>(null)
   useEffect(() => setRename(map.title), [map.id, map.title])
+  useEffect(() => {
+    if (!backupRequest) return
+    setPassword('')
+    setRestoreFile(null)
+    setBackupDialog(true)
+  }, [backupRequest])
   useEffect(() => {
     if (isNativeDevice) setPersisted(true)
     else
@@ -94,117 +102,120 @@ export function Settings({ state, map, status, connection, busy, error, perform 
         </div>
       </section>
 
-      <section className="local-me-section" aria-labelledby="me-share">
-        <h2 id="me-share">맵 공유</h2>
-        <div className="local-me-card">
-          <p className="local-muted">
-            이 맵의 기록과 사진을 승인한 상대 기기에 복사해요. 두 앱을 열어두면 변경을 동기화해요.
-          </p>
-          {!map.share ? (
-            <>
-              <Button
-                type="button"
-                variant="default"
-                disabled={busy}
-                onClick={() => void perform(() => createShare(map.id, server))}
-              >
-                이 맵의 공유 코드 만들기
-              </Button>
-              <form
-                className="local-inline-form"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  void perform(() => joinShare(code, server))
-                }}
-              >
-                <label>
-                  <span>초대받은 공유 코드</span>
-                  <input
-                    value={code}
-                    autoCapitalize="characters"
-                    maxLength={16}
-                    placeholder="AAAA-BBBB-CCCC"
-                    onChange={(event) => setCode(event.target.value)}
-                  />
-                </label>
-                <Button type="submit" disabled={busy || !code.trim()}>
-                  코드로 연결 요청
-                </Button>
-              </form>
-            </>
-          ) : (
-            <>
-              {map.share.role === 'host' && (
-                <div className="local-me-code">
-                  <span className="local-muted">연결 코드</span>
-                  <output aria-label="공유 코드" className="local-code">
-                    {map.share.code.match(/.{1,4}/g)?.join('-')}
-                  </output>
-                </div>
-              )}
-              <p role="status">{status?.message ?? '연결 준비 중…'}</p>
-              {status?.phrase && (
-                <p>
-                  두 화면의 확인 문자 <strong data-testid="pair-phrase">{status.phrase}</strong>
-                </p>
-              )}
-              {status?.stage === 'approval' && (
+      {/* 이미 공유 중인 맵은 끊을 수 있어야 하므로 공유 기능이 꺼진 빌드에서도 보여 준다. */}
+      {(sharingEnabled || map.share) && (
+        <section className="local-me-section" aria-labelledby="me-share">
+          <h2 id="me-share">맵 공유</h2>
+          <div className="local-me-card">
+            <p className="local-muted">
+              이 맵의 기록과 사진을 승인한 상대 기기에 복사해요. 두 앱을 열어두면 변경을 동기화해요.
+            </p>
+            {!map.share ? (
+              <>
                 <Button
                   type="button"
                   variant="default"
                   disabled={busy}
-                  onClick={() =>
-                    void perform(async () => {
-                      await connection?.approve()
-                    })
-                  }
+                  onClick={() => void perform(() => createShare(map.id, server))}
                 >
-                  이 기기 연결 허용
+                  이 맵의 공유 코드 만들기
                 </Button>
-              )}
-              <p className="local-muted">마지막 동기화: {localTime(map.share.lastSync)}</p>
-              <div className="local-me-actions">
-                <Button type="button" disabled={busy} onClick={() => connection?.retry()}>
-                  연결 다시 시도
-                </Button>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={busy}
-                  onClick={() => setAsk('disconnect')}
+                <form
+                  className="local-inline-form"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void perform(() => joinShare(code, server))
+                  }}
                 >
-                  연결 끊고 개인 맵으로
-                </Button>
-              </div>
-            </>
-          )}
-          {state.revocations.length > 0 && (
-            <p className="local-muted">
-              이 기기에서는 연결이 해제됐어요. 상대에게 해제 사실을 전달하려면 연결 서버에 다시
-              접속해야 해요.
-            </p>
-          )}
-          <label className="local-me-field">
-            <span>
-              연결 서버 <small className="local-muted">현재 서버를 쓰면 비워두세요</small>
-            </span>
-            <input
-              aria-label="공유 연결 서버"
-              placeholder="https://share.example.com"
-              value={server}
-              onChange={(event) => setServer(event.target.value)}
-              disabled={Boolean(map.share)}
-            />
-          </label>
-        </div>
-      </section>
+                  <label>
+                    <span>초대받은 공유 코드</span>
+                    <input
+                      value={code}
+                      autoCapitalize="characters"
+                      maxLength={16}
+                      placeholder="AAAA-BBBB-CCCC"
+                      onChange={(event) => setCode(event.target.value)}
+                    />
+                  </label>
+                  <Button type="submit" disabled={busy || !code.trim()}>
+                    코드로 연결 요청
+                  </Button>
+                </form>
+              </>
+            ) : (
+              <>
+                {map.share.role === 'host' && (
+                  <div className="local-me-code">
+                    <span className="local-muted">연결 코드</span>
+                    <output aria-label="공유 코드" className="local-code">
+                      {map.share.code.match(/.{1,4}/g)?.join('-')}
+                    </output>
+                  </div>
+                )}
+                <p role="status">{status?.message ?? '연결 준비 중…'}</p>
+                {status?.phrase && (
+                  <p>
+                    두 화면의 확인 문자 <strong data-testid="pair-phrase">{status.phrase}</strong>
+                  </p>
+                )}
+                {status?.stage === 'approval' && (
+                  <Button
+                    type="button"
+                    variant="default"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform(async () => {
+                        await connection?.approve()
+                      })
+                    }
+                  >
+                    이 기기 연결 허용
+                  </Button>
+                )}
+                <p className="local-muted">마지막 동기화: {localTime(map.share.lastSync)}</p>
+                <div className="local-me-actions">
+                  <Button type="button" disabled={busy} onClick={() => connection?.retry()}>
+                    연결 다시 시도
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={busy}
+                    onClick={() => setAsk('disconnect')}
+                  >
+                    연결 끊고 개인 맵으로
+                  </Button>
+                </div>
+              </>
+            )}
+            {state.revocations.length > 0 && (
+              <p className="local-muted">
+                이 기기에서는 연결이 해제됐어요. 상대에게 해제 사실을 전달하려면 연결 서버에 다시
+                접속해야 해요.
+              </p>
+            )}
+            <label className="local-me-field">
+              <span>
+                연결 서버 <small className="local-muted">현재 서버를 쓰면 비워두세요</small>
+              </span>
+              <input
+                aria-label="공유 연결 서버"
+                placeholder="https://share.example.com"
+                value={server}
+                onChange={(event) => setServer(event.target.value)}
+                disabled={Boolean(map.share)}
+              />
+            </label>
+          </div>
+        </section>
+      )}
 
       <section className="local-me-section" aria-labelledby="me-backup">
         <h2 id="me-backup">백업·복원</h2>
         <div className="local-me-card">
           <p className="local-muted">
-            기기를 잃거나 브라우저 데이터를 지우기 전에 사진까지 포함한 백업을 기기 밖에
-            보관해주세요.
+            기기를 잃거나 {isNativeDevice ? '앱을 지우기' : '브라우저 데이터를 지우기'} 전에 사진까지
+            포함한 백업을 기기 밖에 보관해주세요.
           </p>
           <p className="local-muted">
             이 맵 사진 약 {(storageBytes / 1024 / 1024).toFixed(1)}MB · 마지막 파일 생성{' '}
@@ -345,7 +356,7 @@ export function Settings({ state, map, status, connection, busy, error, perform 
           </div>
           <p className="local-muted">
             허용되어도 앱을 지우거나 저장 데이터를 지우면 기록이 삭제돼요. 휴대폰을 바꿀 때는
-            암호화 백업 파일로 옮겨 주세요. 공유는 승인한 맵만 전송해요.
+            암호화 백업 파일로 옮겨 주세요.{sharingEnabled && ' 공유는 승인한 맵만 전송해요.'}
           </p>
         </div>
       </section>

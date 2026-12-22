@@ -1246,3 +1246,27 @@
     scroll-behavior: auto !important;
   }
 }
+/* ── 2026-12-22 출시 준비: 백업 알림(기록 탭 위) ─────────────────── */
+.local-backup-reminder {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+}
+.local-backup-reminder h2 {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+.local-backup-reminder p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+.local-backup-reminder-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}

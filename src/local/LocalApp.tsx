@@ -13,6 +13,7 @@ import { RecordsScreen } from './RecordsScreen'
 import { RecordDetail } from './RecordDetail'
 import { RecordEditor } from './RecordEditor'
 import { listenAndroidBack } from './back-button'
+import { BackupReminder } from './BackupReminder'
 import './local.css'
 
 const tabFromHash = (): Tab =>
@@ -36,7 +37,8 @@ function DeviceApp({ state }: { state: LocalState }) {
   const [tab, setTab] = useState<Tab>(tabFromHash)
   const [layers, setLayers] = useState<Layer[]>([]),
     [leaveRequest, setLeaveRequest] = useState(0),
-    [mapFocus, setMapFocus] = useState<string | null>(null)
+    [mapFocus, setMapFocus] = useState<string | null>(null),
+    [backupRequest, setBackupRequest] = useState(0)
   const [error, setError] = useState(''),
     [notice, setNotice] = useState<{ text: string; id: number } | null>(null),
     [busy, setBusy] = useState(false)
@@ -244,6 +246,15 @@ function DeviceApp({ state }: { state: LocalState }) {
           </header>
           {messages}
           {banner}
+          {tab === 'timeline' && (
+            <BackupReminder
+              state={state}
+              onBackup={() => {
+                navigate('settings')
+                setBackupRequest((value) => value + 1)
+              }}
+            />
+          )}
           {tab === 'timeline' ? (
             <RecordsScreen
               key={map.id}
@@ -261,6 +272,7 @@ function DeviceApp({ state }: { state: LocalState }) {
               busy={busy}
               error={error}
               perform={perform}
+              backupRequest={backupRequest}
             />
           )}
         </div>
