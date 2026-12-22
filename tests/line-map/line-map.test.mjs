@@ -40,6 +40,38 @@ test('분기·순환의 실제 접점과 잘못된 직결 회귀', () => {
   }
   assert.equal(doc.lines.find(l => l.lineCode === 'L-S1102').closed, true)
 })
+test('2호선은 닫힌 팔각 고리이고 역 사이 호 길이가 같다', () => {
+  const loop = doc.lines.find(l => l.lineCode === 'L-S1102')
+  assert.equal(loop.closed, true)
+  // 역 43개 + 모서리 8개 + 닫힘점 1개. 모서리는 역이 아니라 꺾임점이므로 역 좌표와 겹치지 않아야 한다.
+  assert.equal(loop.polyline.length, loop.stationCodes.length + 8 + 1)
+  const stationAt = new Map(doc.stations.map(s => [s.stationCode, s]))
+  const arc = []
+  let length = 0
+  let last = loop.polyline[0]
+  const order = loop.stationCodes.map(c => stationAt.get(c))
+  let next = 1
+  for (const p of loop.polyline.slice(1)) {
+    length += Math.hypot(p[0] - last[0], p[1] - last[1]); last = p
+    if (next < order.length && Math.hypot(p[0] - order[next].x, p[1] - order[next].y) < .11) { arc.push(length); next++ }
+  }
+  assert.equal(arc.length, order.length - 1, '역 순서대로 고리를 따라야 함')
+  const gaps = arc.map((v, i) => v - (arc[i - 1] ?? 0))
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1, `역 간격 편차: ${Math.max(...gaps) - Math.min(...gaps)}`)
+})
+test('3호선은 고리를 곧은 세로선으로 관통하고 일산선은 지축에서 이어진다', () => {
+  const at = name => doc.stations.find(s => s.stationCode === code(name))
+  const l3 = doc.lines.find(l => l.lineCode === 'L-I1103')
+  const from = l3.stationCodes.indexOf(code('교대')), to = l3.stationCodes.indexOf(code('을지로3가'))
+  assert.equal(to - from, 10)
+  const xs = l3.stationCodes.slice(from, to + 1).map(c => doc.stations.find(s => s.stationCode === c).x)
+  assert.ok(Math.max(...xs) - Math.min(...xs) < .11, '교대~을지로3가 사이 11역이 한 세로선 위에 있어야 함')
+  assert.ok(at('교대').y > at('을지로3가').y)
+  const ilsan = doc.lines.find(l => l.id === 'L-I4106')
+  assert.equal(ilsan.stationCodes[0], code('지축'))
+  assert.equal(ilsan.stationCodes.at(-1), code('대화역'))
+  assert.ok(at('대화역').x < at('지축').x, '일산선은 지축에서 서쪽으로 뻗어야 함')
+})
 test('환승역의 모든 노선 소속을 유지', () => {
   const hongdae = doc.lines.filter(l => l.stationCodes.includes(code('홍대입구'))).map(l => l.lineCode)
   for (const line of ['L-S1102', 'L-I28A1', 'L-I4108']) assert.ok(hongdae.includes(line))

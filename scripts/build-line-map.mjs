@@ -4,6 +4,7 @@
  * 실행: node scripts/build-line-map.mjs [--check]
  */
 import { readFileSync, writeFileSync } from 'node:fs'
+import { tidyLayout } from './line-map/tidy.mjs'
 
 /** @type {import('./line-map/types.js').Source} */
 const source = JSON.parse(readFileSync(new URL('./line-map/metro-seoul-source.json', import.meta.url), 'utf8'))
@@ -141,6 +142,23 @@ for (let pass = 0; pass < 180; pass++) {
 const left = Math.min(...stations.map(s => s.x)) - 100
 const top = Math.min(...stations.map(s => s.y)) - 100
 for (const s of stations) { s.x = Math.round((s.x - left) * 10) / 10; s.y = Math.round((s.y - top) * 10) / 10 }
+
+// 도식 정돈: 2·3호선(+일산선)을 수평·수직·45°로 다시 놓고 나머지 역은 그 이동량을 따른다(scripts/line-map/tidy.mjs).
+// 정돈된 좌표는 최소 여백을 다시 맞추고 반올림해야 하며, 2호선 꺾임점도 같은 평행이동을 받아야 역 위에 놓인다.
+/** @param {string} id @returns {string[]} */
+const routeCodes = id => {
+  const r = routes.find(x => x.id === id)
+  if (!r) throw new Error(`Unknown route ${id}`)
+  return r.names.map(n => { const code = byName.get(n); if (!code) throw new Error(`Unknown station ${n} in ${id}`); return code })
+}
+const tidy = tidyLayout(stations, routeCodes, code => station(code).name)
+for (const s of stations) { const at = tidy.positions.get(s.stationCode); if (!at) throw new Error(`정돈 좌표 없음: ${s.stationCode}`); [s.x, s.y] = at }
+const tidyLeft = Math.min(...stations.map(s => s.x)) - 100
+const tidyTop = Math.min(...stations.map(s => s.y)) - 100
+const settle = (/** @type {number} */ v, /** @type {number} */ origin) => Math.round((v - origin) * 10) / 10
+for (const s of stations) { s.x = settle(s.x, tidyLeft); s.y = settle(s.y, tidyTop) }
+/** @param {string} routeId @param {string} code @returns {import('./line-map/types.js').Point[]} */
+const cornersAfter = (routeId, code) => (tidy.corners.get(routeId)?.get(code) ?? []).map(([x, y]) => /** @type {import('./line-map/types.js').Point} */ ([settle(x, tidyLeft), settle(y, tidyTop)]))
 const positions = new Map(stations.map(s => [s.stationCode, s]))
 /** @param {string} code @returns {import('./line-map/types.js').Point} */
 const point = code => { const s = positions.get(code); if (!s) throw new Error(`Missing position ${code}`); return [s.x, s.y] }
@@ -162,7 +180,11 @@ const paths = routes.map(r => {
   })
   const seq = r.closed ? [...stationCodes, stationCodes[0]] : stationCodes
   const polyline = [point(seq[0])]
-  for (let i = 1; i < seq.length; i++) polyline.push(...connect(point(seq[i - 1]), point(seq[i])))
+  for (let i = 1; i < seq.length; i++) {
+    let from = point(seq[i - 1])
+    for (const corner of cornersAfter(r.id, seq[i - 1])) { polyline.push(...connect(from, corner)); from = corner }
+    polyline.push(...connect(from, point(seq[i])))
+  }
   return { id: r.id, lineCode: r.lineCode, stationCodes, closed: Boolean(r.closed), polyline }
 })
 const overviewNames = new Set(['서울','시청','홍대입구','왕십리','청량리','고속터미널','강남','잠실','사당','신도림','김포공항','인천역','인천공항1터미널','수원역','부평','상봉','노원','디지털미디어시티','여의도','금정역','정자','판교'])
@@ -171,8 +193,8 @@ for (const item of stations) {
 }
 const doc = {
   schemaVersion: 2,
-  revision: '2026-10-06',
-  source: { type: 'authored-geometry', description: '기존 자체 도식의 도심 확대·분기 교정. 공식 노선도 이미지는 포함하지 않음.', topologyReference: 'https://data.seoul.go.kr/dataList/OA-22535/F/1/datasetView.do', topologyReferenceDate: '2025-09-29' },
+  revision: '2026-12-22',
+  source: { type: 'authored-geometry', description: '기존 자체 도식의 도심 확대·분기 교정에 2·3호선 정돈을 더함. 공식 노선도 이미지는 포함하지 않음.', topologyReference: 'https://data.seoul.go.kr/dataList/OA-22535/F/1/datasetView.do', topologyReferenceDate: '2025-09-29' },
   viewBox: { width: Math.ceil(Math.max(...stations.map(s => s.x)) + 120), height: Math.ceil(Math.max(...stations.map(s => s.y)) + 100) },
   lines: paths,
   stations,
