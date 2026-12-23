@@ -192,3 +192,32 @@ test('만료된 코드는 재참여와 대기를 종료하며 다른 연결을 �
     await unlink(statePath).catch(() => {})
   }
 })
+test('한 주소의 동시 대기 방은 5개까지, 프록시를 믿을 때만 X-Forwarded-For로 주소를 구분', async () => {
+  /** @param {boolean} trustProxy @param {(create: (client: string) => Promise<number>) => Promise<void>} action */
+  async function run(trustProxy, action) {
+    const handler = createShareHandler({ trustProxy }),
+      server = createServer((req, res) => void handler(req, res))
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const base = 'http://127.0.0.1:' + server.address().port + '/api/device-share/rooms'
+    try {
+      await action(async (client) =>
+        (await fetch(base, { method: 'POST', headers: { 'X-Forwarded-For': '198.51.100.9, ' + client } })).status
+      )
+    } finally {
+      server.closeAllConnections()
+      await new Promise((resolve) => server.close(resolve))
+    }
+  }
+  await run(true, async (create) => {
+    for (let i = 0; i < 5; i++) assert.equal(await create('203.0.113.1'), 201)
+    assert.equal(await create('203.0.113.1'), 429)
+    // 프록시가 덧붙인 마지막 주소가 다르면 다른 사용자다(앞쪽 값은 클라이언트가 꾸밀 수 있어 보지 않는다).
+    assert.equal(await create('203.0.113.2'), 201)
+  })
+  await run(false, async (create) => {
+    for (let i = 0; i < 5; i++) assert.equal(await create('203.0.113.' + (10 + i)), 201)
+    // 프록시를 믿지 않으면 헤더를 바꿔도 같은 소켓 주소로 센다.
+    assert.equal(await create('203.0.113.99'), 429)
+  })
+})

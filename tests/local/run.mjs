@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdtemp, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
@@ -150,7 +150,28 @@ try {
     await download.saveAs(downloadPath)
     await host.getByText('암호화 백업 파일을 만들었어요.', { exact: false }).waitFor()
   })
-  await check('다른 기기에 사진 포함 백업 복원·잘못된 암호는 원본 보존·다시 복원해도 중복 없음', async () => {
+  /**
+   * 앱이 만든 BALJENC2(60만 회) 백업을 이전 형식 BALJENC1(31만 회)로 다시 암호화한다.
+   * 업데이트 전에 만든 백업도 계속 복원되는지 확인하려는 것이다.
+   * @param {string} source @param {string} password @param {string} target
+   */
+  async function toLegacyBackup(source, password, target) {
+    const file = await readFile(source), { subtle } = globalThis.crypto
+    assert.equal(file.subarray(0, 8).toString(), 'BALJENC2')
+    /** @param {Uint8Array} salt @param {number} iterations */
+    const key = async (salt, iterations) => subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+      await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']),
+      { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    const header = file.subarray(0, 36)
+    const plain = await subtle.decrypt({ name: 'AES-GCM', iv: header.subarray(24, 36), additionalData: header },
+      await key(header.subarray(8, 24), 600_000), file.subarray(36))
+    const legacy = Buffer.concat([Buffer.from('BALJENC1'), header.subarray(8, 36)])
+    const encrypted = await subtle.encrypt({ name: 'AES-GCM', iv: legacy.subarray(24, 36), additionalData: legacy },
+      await key(legacy.subarray(8, 24), 310_000), plain)
+    await writeFile(target, Buffer.concat([legacy, Buffer.from(encrypted)]))
+  }
+  await check('다른 기기에 사진 포함 백업 복원·잘못된 암호는 원본 보존·이전 형식 백업을 다시 복원해도 중복 없음', async () => {
     await tab(guest, '내 정보')
     await guest.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
     await guest.getByLabel('복원할 백업 파일').setInputFiles(downloadPath)
@@ -162,9 +183,12 @@ try {
     await guest.getByText(/^기록 [1-9]\d*개를 복원했어요\.$/).waitFor()
     const maps = guest.getByLabel('현재 맵', { exact: true }).locator('option')
     const count = await maps.count()
-    // 같은 파일을 다시 복원하면 앞서 복원한 맵에 합쳐지고 기록은 두 벌이 되지 않는다(QA #3).
+    // 같은 백업을 다시 복원하면 앞서 복원한 맵에 합쳐지고 기록은 두 벌이 되지 않는다(QA #3).
+    // 이번에는 이전 형식(BALJENC1)으로 다시 암호화한 파일을 써서 하위 호환도 함께 확인한다.
+    const legacyPath = resolve(directory, 'backup-legacy.baljachwi')
+    await toLegacyBackup(downloadPath, 'test-passphrase-2026', legacyPath)
     await guest.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
-    await guest.getByLabel('복원할 백업 파일').setInputFiles(downloadPath)
+    await guest.getByLabel('복원할 백업 파일').setInputFiles(legacyPath)
     await guest.getByLabel('백업 암호', { exact: true }).fill('test-passphrase-2026')
     await guest.getByRole('button', { name: '백업에서 복원', exact: true }).click()
     await guest.getByText(/^기록 0개를 복원했어요\. 이미 있는 기록 [1-9]\d*개는 그대로 두었어요\.$/).waitFor()

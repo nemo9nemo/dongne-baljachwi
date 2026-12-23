@@ -14,9 +14,14 @@ import { prepareThumbnail } from '../lib/image-preparation'
 
 const encoder = new TextEncoder(),
   decoder = new TextDecoder('utf-8', { fatal: true })
-const plainMagic = encoder.encode('BALJ0001'),
-  encryptedMagic = encoder.encode('BALJENC1')
-const ITERATIONS = 310_000
+const plainMagic = encoder.encode('BALJ0001')
+/*
+ * 머리말 표식이 키 유도 반복 횟수를 정한다. 새 백업은 OWASP 2023 권고(PBKDF2-SHA256 60만 회)를 따르는 ENC2로 만들고,
+ * 앞서 만든 ENC1(31만 회) 파일도 그대로 복원할 수 있어야 한다. 머리말 구조(표식 8 + 솔트 16 + IV 12)는 같다.
+ */
+const NEW_ITERATIONS = 600_000
+const ENCRYPTED_FORMATS: Record<string, number> = { BALJENC1: 310_000, BALJENC2: NEW_ITERATIONS }
+const encryptedMagic = encoder.encode('BALJENC2')
 const MAX_MANIFEST = 12 * 1024 * 1024
 /*
  * 백업은 사진 전체를 메모리에 올려 한 번에 암호화한다(AES-GCM은 나눠 암호화하지 않음). 에뮬레이터 실측에서
@@ -33,13 +38,17 @@ type BackupManifest = {
   files: { id: string; bytes: number; hash: string }[]
 }
 
-async function keyFor(password: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+async function keyFor(
+  password: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number
+): Promise<CryptoKey> {
   if (password.length < 8) throw new Error('백업 암호를 8자 이상 입력해주세요.')
   const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, [
     'deriveKey'
   ])
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt, iterations: ITERATIONS, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     material,
     { name: 'AES-GCM', length: 256 },
     false,
@@ -90,7 +99,7 @@ export async function createBackup(state: LocalState, password: string): Promise
   const salt = crypto.getRandomValues(new Uint8Array(16)),
     iv = crypto.getRandomValues(new Uint8Array(12))
   const header = new Uint8Array([...encryptedMagic, ...salt, ...iv])
-  const key = await keyFor(password, salt)
+  const key = await keyFor(password, salt, NEW_ITERATIONS)
   const encrypted = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: header },
     key,
@@ -105,11 +114,11 @@ export async function readBackup(
   if (file.size < 56 || file.size > MAX_TRANSFER_BYTES + MAX_MANIFEST + 56)
     throw new Error('백업 파일 크기를 확인해주세요.')
   const header = new Uint8Array(await file.slice(0, 36).arrayBuffer())
-  if (decoder.decode(header.slice(0, 8)) !== 'BALJENC1')
-    throw new Error('동네 발자취 백업 파일이 아니거나 지원하지 않는 버전이에요.')
+  const iterations = ENCRYPTED_FORMATS[new TextDecoder().decode(header.slice(0, 8))]
+  if (!iterations) throw new Error('동네 발자취 백업 파일이 아니거나 지원하지 않는 버전이에요.')
   let decrypted: ArrayBuffer
   try {
-    const key = await keyFor(password, header.slice(8, 24))
+    const key = await keyFor(password, header.slice(8, 24), iterations)
     decrypted = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: header.slice(24, 36), additionalData: header },
       key,

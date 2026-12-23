@@ -26,19 +26,35 @@ function matches(value, expected) {
   )
 }
 
+// 코드 대기 중인 방(10분 만료)의 전체 상한과 한 주소의 동시 대기 상한. 전체 상한은 대기 방만 센다 —
+// 연결된 방까지 세면 쌓인 연결 때문에, 또 여러 주소에서 방을 만들어 다른 사용자가 공유를 시작하지 못하게 된다.
+const MAX_WAITING = 5000, MAX_WAITING_PER_CLIENT = 5
+
 /**
  * 연결 정보만 중계한다. 기록/사진을 받는 API는 없으며 SDP는 메모리에만 보관한다.
- * @param {{statePath?:string,allowedOrigins?:string[],turnSecret?:string,turnUrls?:string[]}} [options]
+ * trustProxy는 앞단 프록시(플랫폼 로드 밸런서) 하나를 믿고 그 프록시가 덧붙인 X-Forwarded-For의 마지막 값을
+ * 클라이언트 주소로 쓴다. 꺼져 있으면 소켓 주소를 쓴다 — 프록시 뒤에서 끄면 모든 사용자가 한 주소로 묶이고,
+ * 프록시 없이 켜면 누구나 헤더로 주소를 바꿔 요청 제한을 피할 수 있다.
+ * @param {{statePath?:string,allowedOrigins?:string[],turnSecret?:string,turnUrls?:string[],trustProxy?:boolean}} [options]
  */
 export function createShareHandler({
   statePath,
   allowedOrigins = [],
   turnSecret = '',
-  turnUrls = []
+  turnUrls = [],
+  trustProxy = false
 } = {}) {
   const rooms = new Map(/** @type {[string,Room][]} */ ([]))
   const queues = new Map(/** @type {[string,Signal[]][]} */ ([]))
   const attempts = new Map(/** @type {[string,{count:number,until:number}][]} */ ([]))
+  // 대기 방을 만든 주소. 상태 파일에는 남기지 않는다(재시작하면 대기 방도 곧 만료된다).
+  const creators = new Map(/** @type {[string,string][]} */ ([]))
+  /** @param {Request} req */
+  function clientOf(req) {
+    const forwarded = req.headers['x-forwarded-for']
+    const last = (Array.isArray(forwarded) ? forwarded.join(',') : forwarded ?? '').split(',').map((v) => v.trim()).filter(Boolean).pop()
+    return (trustProxy && last) || req.socket.remoteAddress || 'unknown'
+  }
   const instance = randomUUID()
   if (statePath) {
     try {
@@ -109,6 +125,7 @@ export function createShareHandler({
         ((room.status === 'waiting' || room.status==='pending') && now > room.expiresAt + 86400000)
       ) {
         rooms.delete(id)
+        creators.delete(id)
         queues.delete(id + 'host')
         queues.delete(id + 'guest')
       }
@@ -139,10 +156,15 @@ export function createShareHandler({
       }
       prune()
       const path = url.pathname.slice('/api/device-share'.length)
-      const ip = req.socket.remoteAddress ?? 'unknown'
+      const ip = clientOf(req)
       if (req.method === 'GET' && path === '/health') return send(res, 200, { ok: true, instance })
       if (req.method === 'POST' && path === '/rooms') {
-        if (limited(ip + 'create', 20) || rooms.size >= 2000)
+        const waiting = [...rooms.values()].filter((item) => item.status === 'waiting' && item.expiresAt > Date.now())
+        if (
+          limited(ip + 'create', 20) ||
+          waiting.length >= MAX_WAITING ||
+          waiting.filter((item) => creators.get(item.id) === ip).length >= MAX_WAITING_PER_CLIENT
+        )
           return send(res, 429, { error: 'TRY_LATER' })
         const id = randomUUID(),
           hostToken = token(),
@@ -158,6 +180,7 @@ export function createShareHandler({
           sequence: 0
         })
         rooms.set(id, room)
+        creators.set(id, ip)
         persist()
         return send(res, 201, { roomId: id, token: hostToken, code, expiresAt: room.expiresAt })
       }

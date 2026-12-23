@@ -11,7 +11,7 @@
 1. 이 저장소의 `develop` 브랜치로 서비스를 생성한다. 루트 `railway.toml`이 공유 서버 Dockerfile과 상태 확인 경로를 지정한다.
 2. 서비스에 영구 볼륨을 생성하고 `/data`에 마운트한다. 0.5GB로 시작할 수 있다. 프로세스는 한 개만 실행하고 볼륨 없이 운영하지 않는다. [볼륨 계약](https://docs.railway.com/volumes).
 3. `SHARE_ALLOWED_ORIGINS=https://localhost`를 설정한다. 웹 앱을 배포하면 그 HTTPS origin도 쉼표로 추가한다. 와일드카드를 사용하지 않는다.
-4. `PORT`는 플랫폼 값을 사용하고 `SHARE_PORT`로 덮어쓰지 않는다. 서버가 `0.0.0.0`에 바인딩하도록 Dockerfile에 설정돼 있다. 플랫폼에서 제공하는 HTTPS 공개 도메인을 연결한다.
+4. `PORT`는 플랫폼 값을 사용하고 `SHARE_PORT`로 덮어쓰지 않는다. 서버가 `0.0.0.0`에 바인딩하도록 Dockerfile에 설정돼 있다. 플랫폼에서 제공하는 HTTPS 공개 도메인을 연결한다. Railway처럼 플랫폼 로드 밸런서가 앞에 있으면 `SHARE_TRUST_PROXY=1`을 설정해 요청 제한이 사용자별로 걸리게 한다(꺼 두면 모든 사용자가 프록시 주소 하나로 묶인다). 프록시 없이 서버를 직접 노출할 때는 켜지 않는다.
 5. `/api/device-share/health`가 200인지 확인하고 서비스를 재시작한 뒤 승인 상태와 해제 통지가 유지되는지 검증한다.
 6. 앱 설정의 공유 서버 또는 빌드의 `VITE_SHARE_SERVER`에 공개 HTTPS origin을 지정한다. Android 허용 origin은 `https://localhost`다.
 
