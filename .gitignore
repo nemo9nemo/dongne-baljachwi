@@ -32,3 +32,8 @@ dist-ssr
 *.p12
 *.pfx
 /output/android/
+
+# 실 키가 든 환경 파일은 어떤 이름이든 커밋하지 않는다. 예시 파일만 공유한다.
+.env
+.env.*
+!.env.example
