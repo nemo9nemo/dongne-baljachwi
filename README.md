@@ -1,70 +1,77 @@
 # 👣 동네 발자취
 
-다녀온 장소를 지하철 노선도에 기록하고 사진과 일기로 추억을 남기는 개인 기록 서비스.
-기본 앱은 로그인 없이 기기에 저장한다. 코드로 연결한 상대에게 맵을 공유하고,
-연결을 끊으면 받은 기록과 사진은 각자의 독립 개인 맵으로 남는다.
+다녀온 역을 지하철 노선도에 채워 가며 사진과 일기로 추억을 남기는 개인 기록 앱.
+로그인 없이 기록과 사진을 휴대폰 안에만 저장하고, 다녀온 역이 노선도 위에 노랗게 채워진다.
 
-> 기획 원본은 노션 "👣 동네 발자취 — 기획서"이며, 그 내용을 그대로 옮긴 [`docs/PRD.md`](docs/PRD.md)가
-> 최초 기획 원문이다. 현재 계약은 [기기 공유·개인 맵 전환](docs/specs/17-device-sharing-and-personal-fork.md), 구현/검증/남은 작업은 [10월 20일 구현 결과](docs/IMPLEMENTATION-2026-10-20.md)를 따른다.
+<p>
+  <img src="docs/store/screenshots/01-map.png" width="200" alt="노선도 지도 화면">
+  <img src="docs/store/screenshots/02-station-sheet.png" width="200" alt="역 시트와 방문 스탬프">
+  <img src="docs/store/screenshots/03-records.png" width="200" alt="기록 목록">
+  <img src="docs/store/screenshots/06-map-dark.png" width="200" alt="다크 모드 지도">
+</p>
+
+## 주요 기능
+
+- **노선도 지도** — 수도권 1~9호선과 광역·경전철 646역을 수평·수직·45°로 정돈한 직접 그린 노선도. 확대하면 다녀온 역이 사진 핀으로 바뀐다.
+- **기록** — 역마다 사진·장소·이야기·기분·날씨·태그를 남기고, 목록/사진 보기와 검색으로 돌아본다.
+- **기기 저장** — 회원가입 없음. Android는 SQLite와 앱 전용 사진 파일, 웹은 IndexedDB. 사진의 위치 정보(EXIF)는 저장 전에 지운다.
+- **암호화 백업** — 글과 사진 전체를 AES-256-GCM 파일로 백업하고, 다른 기기에서 복원한다(같은 맵에 합치고 중복은 건너뜀).
+- **화면 모드** — 시스템/라이트/다크.
+- **1:1 공유** — 코드·승인 후 WebRTC로 맵을 공유한다. 운영 공유 서버 배포 전이라 첫 출시 빌드에서는 숨긴다.
 
 ## 기술 스택
 
 | 항목 | 결정 |
 |---|---|
 | 프레임워크 | Vite + React + TypeScript (SPA) |
+| 앱 | Capacitor 8 Android |
 | 기기 저장 | Android: SQLite + 앱 전용 사진 파일 / 브라우저: IndexedDB |
-| 공유 | 1:1 코드·승인·WebRTC, 별도 소규모 연결 서버 |
-| 네이티브 | Capacitor 8 Android 프로젝트. SDK/JDK 준비와 실기기 검증 필요 |
-| 배포 | 웹 정적 파일 + HTTPS 연결 서버. 필요한 경우 TURN 추가 |
-| 백업 | 암호화한 글·사진 전체 백업 파일, 기존 맵을 덮어쓰지 않는 복원 |
-| 노선도 (메인 화면) | 직접 그린 SVG + 좌표 데이터 |
-| 기존 서버 앱 | `VITE_STORAGE_BACKEND=supabase`로 보존. 원격 데이터 자동 이전/삭제 없음 |
-| 역 좌표 데이터 | 전국도시철도역사정보표준데이터 (공공데이터포털 파일데이터) |
-
-수도권 지하철 기준. 모바일 우선 반응형, 데스크톱도 동일하게 지원.
+| 노선도 | 직접 그린 SVG + 빌드 스크립트가 만드는 좌표 데이터 |
+| 역 좌표 원본 | 전국도시철도역사정보표준데이터 (공공데이터포털) |
+| 공유 | 코드·승인·WebRTC, 소규모 연결 서버(`scripts/sharing`) |
+| 기존 서버 앱 | `VITE_STORAGE_BACKEND=supabase`로 보존 |
 
 ## 시작하기
-
-현재 구현·검증·운영 연결 상태는 [진행 현황](docs/PROGRESS.md)을 따른다. 디자인 목업은 개발 서버의 `/design/mockup.html`에서 열 수 있다.
 
 ```bash
 npm install
 npm run dev
 ```
 
+기록 없이 열면 "어느 역에서 시작할까요?" 카드가 나온다.
+
 ### 주요 스크립트
 
 | 명령 | 설명 |
 |---|---|
-| `npm run dev` | 개발 서버 |
-| `npm run build` | 타입체크 + 프로덕션 빌드 |
+| `npm run dev` / `npm run build` | 개발 서버 / 타입 검사 + 프로덕션 빌드 |
 | `npm run lint` | oxlint |
-| `npm run test:db` | Supabase 스키마/RLS/RPC 계약 테스트 (pglite 기반) |
-| `npm run test:local` | 실제 앱 저장·암호화 백업·두 브라우저 WebRTC 공유·개인 맵 전환 |
-| `npm run test:sharing` | 연결 서버 코드·권한·만료·중계 자격 증명 검증 |
-| `npm run share:server` | 운영용 독립 연결 서버 (기본 127.0.0.1:8787) |
-| `npm run android:sync` | 웹 빌드 후 Android 자산/플러그인 동기화 |
-| `npm run stations:load` | 역 마스터 데이터 배치 적재 (`service_role` 키 필요) |
-| `npm run verify:line-map` | 노선도 SVG 좌표와 역 마스터 데이터 정합성 검증 |
+| `npm run test:local` | 실제 앱 저장·백업·복원·두 브라우저 공유 통합 테스트 |
+| `npm run test:line-map` | 노선도 정돈 회귀 테스트 |
+| `npm run line-map:build` / `line-map:check` | 노선도 좌표 생성 / 산출물·정합성 검사 |
+| `npm run test:design` | 라이트·다크 색 대비 검사 |
+| `npm run test:sharing` | 공유 연결 서버 권한·만료·요청 제한 |
+| `npm run android:apk` / `android:release` | 디버그 APK / 서명된 출시 AAB·APK |
+| `npm run test:android` | 에뮬레이터 자동 검증 ([설정](docs/ANDROID-DEVICE-QA.md)) |
+| `npm run share:server` | 독립 공유 연결 서버 ([배포](docs/SHARING-DEPLOY.md)) |
+
+## 현재 상태
+
+기능과 UI 개편(지도 중심 화면, 연노랑 포인트, 다크 모드)은 끝났고 출시를 준비 중이다.
+남은 일은 웹 배포와 개인정보 처리방침 URL 등록, Play Console 등록, 비공개 테스트, 실기기 확인이다.
+자세한 내용은 [진행 현황](docs/PROGRESS.md)을 본다.
 
 ## 문서
 
-- [`docs/PRD.md`](docs/PRD.md) — 기획 원문, 모든 작업의 출발점
-- [`docs/specs/`](docs/specs) — 기능별 상세 스펙
+- [`docs/PROGRESS.md`](docs/PROGRESS.md) — 진행 현황
+- [`docs/PRD.md`](docs/PRD.md) — 기획 원문
+- [`docs/specs/`](docs/specs) — 기능별 상세 스펙 (노선도 정돈은 [15번](docs/specs/15-reference-style-line-map.md))
 - [`docs/decisions/`](docs/decisions) — 되돌리기 어려운 결정 기록 (ADR)
-- `docs/design/` — 디자인 검토·비주얼 스펙·목업 캡처
+- [`docs/RELEASE-QA-2026-12-22.md`](docs/RELEASE-QA-2026-12-22.md) · [`docs/SECURITY-REVIEW-2026-12-23.md`](docs/SECURITY-REVIEW-2026-12-23.md) · [`docs/QA-REVIEW-2026-12-23.md`](docs/QA-REVIEW-2026-12-23.md) — 출시 점검·보안·코드 리뷰
+- [`docs/store/LISTING.md`](docs/store/LISTING.md) — 스토어 등록 자료
+- [`privacy.html`](privacy.html) — 개인정보 처리방침
 
 ## 협업 구조
 
 작업은 6개 역할로 나뉜다 (`.claude/agents/`): 기획자 · 개발자(프론트) · 개발자(백엔드) ·
-디자이너 · QA · API 테스터. 자세한 작업 흐름과 공통 규약은 [`CLAUDE.md`](CLAUDE.md) 참고.
-
-개발 서버의 `/`가 실제 기기 저장 앱이며 `/design/mockup.html`은 샘플 디자인 목업이다.
-개발에서는 Vite에 연결 API가 포함된다. 두 브라우저 프로필/시크릿 창으로 코드 연결을 확인할 수 있다.
-
-배포와 Android에서는 `VITE_SHARE_SERVER`에 HTTPS 연결 서버 주소를 설정한다.
-연결 서버에는 `SHARE_ALLOWED_ORIGINS`, 영구 `SHARE_STATE_PATH`, 필요한 경우 `SHARE_TURN_URLS`·`SHARE_TURN_SECRET`을 설정한다.
-자세한 실행·운영·검증 범위는 [구현 결과](docs/IMPLEMENTATION-2026-10-20.md)를 참고한다.
-
-기존 Supabase 서버 앱은 `.env.local`의 `VITE_STORAGE_BACKEND=supabase`와 기존 키를 설정하면 사용할 수 있다.
-새 모드로 바꿔도 기존 원격 기록/계정은 삭제되지 않는다. 운영 데이터 이전은 실제 프로젝트 연결과 대조 후 별도로 진행한다.
+디자이너 · QA · API 테스터. 작업 흐름과 공통 규약은 [`CLAUDE.md`](CLAUDE.md) 참고.
