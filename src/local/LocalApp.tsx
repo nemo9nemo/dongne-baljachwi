@@ -14,6 +14,7 @@ import { RecordDetail } from './RecordDetail'
 import { RecordEditor } from './RecordEditor'
 import { listenAndroidBack } from './back-button'
 import { BackupReminder } from './BackupReminder'
+import { celebrateSave } from './revisit'
 import './local.css'
 
 const tabFromHash = (): Tab =>
@@ -294,7 +295,9 @@ function DeviceApp({ state }: { state: LocalState }) {
               onClose={closeTop}
               onDelete={removeRecord}
               onSaved={(id) => {
-                notify('저장했어요')
+                // 스펙 18 R-16·R-20: 저장 전(이 렌더의 state)과 저장 뒤(getState)를 비교해 첫 기록·첫 완주면
+                // 같은 토스트의 문구만 축하로 바꾼다.
+                notify(celebrateSave(state, getState(), map.id, id, !layer.record) ?? '저장했어요')
                 // 상세에서 수정했다면 그 상세로 돌아가고, 새 기록이면 편집 층을 상세로 바꾼다.
                 if (layers[index - 1]?.kind === 'detail') closeTop()
                 else {

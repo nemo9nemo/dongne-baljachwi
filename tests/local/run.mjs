@@ -45,6 +45,7 @@ async function pageFor(context) {
   await page.getByRole('heading', { name: '오늘의 발자취는 어디인가요' }).waitFor()
   return page
 }
+const overflowOf = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
 async function tab(page, name) {
   await page
     .getByRole('navigation', { name: '주 메뉴' })
@@ -518,8 +519,9 @@ try {
     await layer.waitFor()
     const policy = solo.frameLocator('iframe[title="개인정보 처리방침 본문"]')
     await policy.getByRole('heading', { name: '한눈에 보기' }).waitFor()
-    // 층 안에서 '돌아가기'를 누르면 앱이 겹쳐 뜨므로 숨겨져 있어야 한다.
-    assert.equal(await policy.getByRole('link', { name: /돌아가기/ }).isVisible(), false)
+    // 층 안에서 '돌아가기'를 누르면 앱이 겹쳐 뜨므로 숨겨져 있어야 한다. 개발 서버에서는 숨김 스타일이
+    // 본문보다 늦게 붙어서, 순간 값을 보지 않고 숨겨질 때까지 기다린다.
+    await policy.getByRole('link', { name: /돌아가기/ }).waitFor({ state: 'hidden', timeout: 10000 })
     assert.equal(solo.url().endsWith('#settings'), true)
     await solo.screenshot({ path: resolve(directory, 'privacy-360.png') })
     await solo.keyboard.press('Escape')
@@ -529,6 +531,93 @@ try {
     await page.goto(new URL('/privacy.html', solo.url()).href)
     await page.getByRole('link', { name: /돌아가기/ }).waitFor()
     await page.close()
+    assert.deepEqual(errors, [])
+  })
+  // 스펙 18: 새 기기에서 첫 기록·지난 오늘·노선 완주를 확인한다. 시계를 고정하면 알림 타이머가 함께
+  // 흔들려서, 실제 오늘(한국 시간대 기기)을 기준으로 지난 해의 같은 날 기록을 만든다.
+  const revisitContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+  const revisit = await pageFor(revisitContext)
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
+  const year = Number(today.slice(0, 4)), monthDay = today.slice(5)
+  // 오늘이 2월 29일이면 1·3년 전에는 같은 날이 없으므로 윤년인 4·8년 전을 쓴다.
+  const [nearAgo, farAgo] = monthDay === '02-29' ? [4, 8] : [1, 3]
+  const near = `${year - nearAgo}-${monthDay}`, far = `${year - farAgo}-${monthDay}`
+  const other = `${year - 1}-${monthDay === '01-01' ? '01-02' : '01-01'}`
+  const ymdText = (date) => `${date.slice(0, 4)}년 ${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`
+  const status = () => revisit.locator('.local-toast')
+  async function saveAt(name, date, place) {
+    await tab(revisit, '지도')
+    await revisit.getByRole('textbox', { name: '역 이름 검색' }).fill(name)
+    await revisit.locator('.local-results button').filter({ hasText: name }).first().click()
+    await revisit.getByRole('button', { name: '이 역에 기록 남기기 ＋', exact: true }).click()
+    const editor = revisit.getByRole('dialog')
+    await editor.getByLabel('방문 날짜').fill(date)
+    await editor.getByLabel('장소 이름', { exact: false }).fill(place)
+    await editor.getByRole('button', { name: '저장', exact: true }).click()
+    await editor.getByRole('heading', { name: place, exact: true }).waitFor()
+    const text = (await status().textContent()).trim()
+    await close(revisit)
+    return text
+  }
+  await check('첫 기록은 축하 문구로, 두 번째부터는 저장했어요 (AC-22)', async () => {
+    assert.match(await saveAt('용유', near, '작년 오늘 바다'), /^첫 발자취를 남겼어요 · 자기부상 1\/6역$/)
+    assert.equal(await saveAt('워터파크', far, '삼 년 전 오늘'), '저장했어요')
+    assert.equal(await revisit.evaluate(() => JSON.parse(localStorage.getItem('dbj.celebrations')).firstRecord), true)
+  })
+  await check('지난 오늘 카드: 가까운 해부터, 검색 중 숨김, 상세 열기, 닫으면 오늘은 다시 열어도 숨김 (AC-12·16·17·18·19)', async () => {
+    await saveAt('파라다이스시티', other, '다른 날')
+    await tab(revisit, '기록')
+    const card = revisit.getByRole('region', { name: '지난 오늘의 발자취' })
+    await card.waitFor()
+    const items = card.getByRole('listitem').getByRole('button')
+    assert.deepEqual(await items.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label'))), [
+      `${nearAgo}년 전 오늘, ${ymdText(near)}, 용유역, 작년 오늘 바다`,
+      `${farAgo}년 전 오늘, ${ymdText(far)}, 워터파크역, 삼 년 전 오늘`
+    ])
+    assert.equal(await overflowOf(revisit), false)
+    await revisit.screenshot({ path: resolve(directory, 'memories-390.png') })
+    await revisit.getByRole('textbox', { name: '기록 검색' }).fill('바다')
+    await card.waitFor({ state: 'detached' })
+    await revisit.getByRole('textbox', { name: '기록 검색' }).fill('')
+    await items.first().click()
+    await revisit.getByRole('dialog').getByRole('heading', { name: '작년 오늘 바다', exact: true }).waitFor()
+    await revisit.goBack()
+    await card.waitFor()
+    await card.getByRole('button', { name: '지난 오늘의 발자취 오늘은 숨기기' }).click()
+    await card.waitFor({ state: 'detached' })
+    await revisit.reload()
+    await tab(revisit, '기록')
+    await revisit.getByRole('heading', { name: '작년 오늘 바다' }).waitFor()
+    assert.equal(await revisit.getByRole('region', { name: '지난 오늘의 발자취' }).count(), 0)
+    assert.equal(await revisit.evaluate(() => localStorage.getItem('dbj.memories-hidden-on')), today)
+  })
+  await check('노선을 다 채우면 완주 축하 한 번, 칩·상단 숫자·내 정보에 진척 반영 (AC-07·08·10·25)', async () => {
+    assert.equal(await saveAt('합동청사', other, '넷째 역'), '저장했어요')
+    assert.equal(await saveAt('장기주차장', other, '다섯째 역'), '저장했어요')
+    assert.equal(await saveAt('인천국제공항', other, '마지막 역'), '자기부상 완주! 6역을 모두 다녀왔어요')
+    assert.equal(await saveAt('인천국제공항', other, '다시 공항'), '저장했어요')
+    // 환승역 하나는 지나는 노선마다 1역씩 센다(R-03).
+    assert.equal(await saveAt('홍대입구', other, '환승역'), '저장했어요')
+    await tab(revisit, '지도')
+    const chips = revisit.getByRole('group', { name: '노선 선택' })
+    await chips.getByRole('button', { name: '자기부상, 완주', exact: true }).click()
+    assert.equal(await revisit.locator('.local-map-count').getAttribute('aria-label'), '6역 중 6역, 자기부상 완주')
+    // 숫자 영역은 flex라 innerText에 줄바꿈이 끼므로 공백을 지우고 비교한다.
+    const countText = async () => (await revisit.locator('.local-map-count').innerText()).replace(/\s+/g, '')
+    assert.equal(await countText(), '6/6역·자기부상완주')
+    for (const name of ['2호선', '경의중앙', '공항철도'])
+      await chips.getByRole('button', { name: new RegExp(`^${name}, \\d+역 중 1역$`) }).waitFor()
+    await chips.getByRole('button', { name: '3호선', exact: true }).waitFor()
+    await chips.getByRole('button', { name: '전체', exact: true }).click()
+    assert.match(await countText(), /^7곳·노선도/)
+    await tab(revisit, '내 정보')
+    const section = revisit.getByRole('region', { name: '노선별 진척' })
+    await section.getByRole('listitem', { name: '자기부상, 6역 중 6역, 완주' }).waitFor()
+    const rows = await section.getByRole('listitem').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label').split(',')[0]))
+    assert.deepEqual(rows, ['2호선', '경의중앙', '공항철도', '자기부상'])
+    await section.getByText(/^아직 안 가 본 노선 \d+개$/).waitFor()
+    assert.equal(await overflowOf(revisit), false)
+    await revisit.screenshot({ path: resolve(directory, 'progress-390.png'), fullPage: true })
     assert.deepEqual(errors, [])
   })
   console.log(JSON.stringify({ passed, artifacts: directory }))

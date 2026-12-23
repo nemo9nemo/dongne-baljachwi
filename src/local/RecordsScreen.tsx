@@ -1,5 +1,7 @@
-import { useState } from 'react'
-import { stationByCode } from './catalog'
+import { useEffect, useRef, useState } from 'react'
+import { stationByCode, stationLabel } from './catalog'
+import { localDateKey, memoriesOn } from './progress'
+import { hideMemoriesOn, memoriesHiddenOn } from './revisit'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
 import { Photo, RecordRow } from './components'
@@ -44,6 +46,7 @@ export function RecordsScreen({
   const stations = new Set(records.map((record) => record.stationCode)).size
   return (
     <section className="local-records">
+      {!needle && <Memories records={records} onOpenRecord={onOpenRecord} />}
       <div className="local-records-tools">
         <label className="local-records-search">
           <span className="local-sr">기록 검색</span>
@@ -135,6 +138,89 @@ export function RecordsScreen({
         <Button type="button" onClick={() => setLimit((previous) => previous + PAGE)}>
           기록 더 보기
         </Button>
+      )}
+    </section>
+  )
+}
+
+// 처음 보여 줄 지난 오늘 항목 수(스펙 18 R-13). 나머지는 같은 자리에서 펼친다.
+const MEMORY_PREVIEW = 3
+const ymd = (date: string) => `${date.slice(0, 4)}년 ${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`
+
+/**
+ * 스펙 18 R-08~R-14: 지난 오늘의 발자취. 해당 기록이 없거나 오늘 숨겼으면 아무것도 그리지 않는다.
+ * 오늘은 기기 로컬 날짜이고, 탭을 열 때(이 컴포넌트가 새로 그려질 때)와 앱이 다시 보일 때 다시 계산한다.
+ */
+function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRecord: (id: string) => void }) {
+  const [today, setToday] = useState(localDateKey),
+    [hidden, setHidden] = useState(() => memoriesHiddenOn(localDateKey())),
+    [expanded, setExpanded] = useState(false)
+  const firstExtra = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return
+      const now = localDateKey()
+      setToday(now)
+      setHidden(memoriesHiddenOn(now))
+    }
+    document.addEventListener('visibilitychange', refresh)
+    return () => document.removeEventListener('visibilitychange', refresh)
+  }, [])
+  useEffect(() => {
+    if (expanded) firstExtra.current?.focus()
+  }, [expanded])
+  const memories = memoriesOn(records, today)
+  if (hidden || !memories.length) return null
+  const shown = expanded ? memories : memories.slice(0, MEMORY_PREVIEW)
+  return (
+    <section className="local-memories" aria-labelledby="local-memories-title">
+      <div className="local-memories-head">
+        <h2 id="local-memories-title">지난 오늘의 발자취</h2>
+        <button
+          type="button"
+          className="local-text-button"
+          aria-label="지난 오늘의 발자취 오늘은 숨기기"
+          onClick={() => {
+            hideMemoriesOn(today)
+            setHidden(true)
+          }}
+        >
+          닫기
+        </button>
+      </div>
+      <ul>
+        {shown.map(({ record, yearsAgo, leapAdjusted }, index) => {
+          const station = stationLabel(stationByCode.get(record.stationCode)?.name ?? '역')
+          const when = leapAdjusted ? `${yearsAgo}년 전 2월 29일` : `${yearsAgo}년 전 오늘`
+          return (
+            <li key={record.id}>
+              <button
+                type="button"
+                ref={index === MEMORY_PREVIEW ? firstExtra : undefined}
+                aria-label={[when, ymd(record.date), station, record.place].filter(Boolean).join(', ')}
+                onClick={() => onOpenRecord(record.id)}
+              >
+                {record.photos[0] ? (
+                  <Photo thumbnail id={record.photos[0].id} alt="" />
+                ) : (
+                  <span className="local-photo local-photo-none" aria-hidden="true" />
+                )}
+                <span className="local-memories-text" aria-hidden="true">
+                  <small>
+                    {when} · {ymd(record.date)}
+                  </small>
+                  <b>{station}</b>
+                  {record.place && <span>{record.place}</span>}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      {!expanded && memories.length > MEMORY_PREVIEW && (
+        <button type="button" className="local-text-button" onClick={() => setExpanded(true)}>
+          {memories.length - MEMORY_PREVIEW}개 더 보기
+        </button>
       )}
     </section>
   )

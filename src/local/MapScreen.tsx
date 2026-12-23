@@ -9,6 +9,7 @@ import {
 import { PIN_SIZE } from '../screens/lines/line-map-layout'
 import { lineMap } from '../data/line-map'
 import { catalog, lineGroups, lineGroupsOf as groupsOf, searchStations, stationByCode } from './catalog'
+import { progressOf } from './revisit'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
 import { RecordRow } from './components'
@@ -103,6 +104,9 @@ export function MapScreen({
     [group, setGroup] = useState(''),
     [selected, setSelected] = useState<string | null>(null)
   const groupCodes = lineGroups.find((item) => item.id === group)?.lineCodes
+  // 스펙 18 R-06: 기록이 바뀔 때만 다시 센다(팬·줌 중에는 계산하지 않음).
+  const progress = useMemo(() => new Map(progressOf(records).map((item) => [item.id, item])), [records])
+  const groupProgress = group ? progress.get(group) : undefined
   // 역마다 가장 최근 기록의 첫 사진이 핀이 된다. 최신순 배열이라 처음 만난 사진을 쓴다.
   const pinPhotos = useMemo(() => {
     const result = new Map<string, string>()
@@ -218,26 +222,55 @@ export function MapScreen({
               </ul>
             )}
           </div>
-          <p className="local-map-count">
-            <strong>{counts.size}</strong>곳<span> · 노선도 {percent}%</span>
-          </p>
+          {groupProgress ? (
+            <p
+              className="local-map-count"
+              aria-label={`${groupProgress.total}역 중 ${groupProgress.visited}역, ${groupProgress.name}${groupProgress.complete ? ' 완주' : ''}`}
+            >
+              <strong>{groupProgress.visited}</strong>/{groupProgress.total}역
+              <span>
+                {' '}
+                · {groupProgress.name}
+                {groupProgress.complete ? ' 완주' : ''}
+              </span>
+            </p>
+          ) : (
+            <p className="local-map-count">
+              <strong>{counts.size}</strong>곳<span> · 노선도 {percent}%</span>
+            </p>
+          )}
         </div>
         {mapSelect}
         <div className="local-chips" role="group" aria-label="노선 선택">
           <button type="button" aria-pressed={!group} onClick={() => setGroup('')}>
             전체
           </button>
-          {lineGroups.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              aria-pressed={group === item.id}
-              onClick={() => setGroup(group === item.id ? '' : item.id)}
-            >
-              <i style={{ background: item.color }} aria-hidden="true" />
-              {item.name}
-            </button>
-          ))}
+          {lineGroups.map((item) => {
+            const p = progress.get(item.id)
+            // 진척 숫자는 칩에 넣지 않고(칩 줄이 길어져 지도를 가림) 접근성 이름에만 담는다.
+            const label = p?.complete
+              ? `${item.name}, 완주`
+              : p?.visited
+                ? `${item.name}, ${p.total}역 중 ${p.visited}역`
+                : item.name
+            return (
+              <button
+                type="button"
+                key={item.id}
+                aria-pressed={group === item.id}
+                aria-label={label}
+                onClick={() => setGroup(group === item.id ? '' : item.id)}
+              >
+                <i style={{ background: item.color }} aria-hidden="true" />
+                {item.name}
+                {p?.complete && (
+                  <b className="local-chip-done" aria-hidden="true">
+                    ✓
+                  </b>
+                )}
+              </button>
+            )
+          })}
         </div>
         {banner}
         {messages}
