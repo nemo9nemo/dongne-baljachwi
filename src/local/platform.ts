@@ -21,12 +21,15 @@ export async function exportBackup(blob: Blob, fileName: string): Promise<void> 
     )
     const path = 'backups/' + crypto.randomUUID() + '-' + fileName
     await Filesystem.writeFile({ directory: Directory.Cache, path, data: '', recursive: true })
-    for (let offset = 0; offset < blob.size; offset += 512 * 1024) {
+    // 조각마다 base64로 브리지를 건넌다. 에뮬레이터 실측(72MB)에서 512KB·1MB는 약 31초로 같고, 4MB는 49초,
+    // 256KB 이하는 53초 이상으로 오히려 느렸다(QA #4).
+    const CHUNK = 512 * 1024
+    for (let offset = 0; offset < blob.size; offset += CHUNK) {
       const data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve((reader.result as string).split(',')[1]!)
         reader.onerror = () => reject(new Error('백업 파일을 준비하지 못했어요.'))
-        reader.readAsDataURL(blob.slice(offset, offset + 512 * 1024))
+        reader.readAsDataURL(blob.slice(offset, offset + CHUNK))
       })
       await Filesystem.appendFile({ directory: Directory.Cache, path, data })
     }

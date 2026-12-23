@@ -3,6 +3,7 @@ import {
   SQLiteConnection,
   type SQLiteDBConnection
 } from '@capacitor-community/sqlite'
+import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { initialState, photoIds, safeId, type LocalState, type StoredPhoto } from './model'
 
@@ -190,6 +191,17 @@ export function nativeMutate(
     return state
   })
 }
+// 사진 폴더의 실제 file:// 위치는 실행 중 바뀌지 않으므로 한 번만 묻는다.
+let photoBase: Promise<string> | null = null
+async function photoUri(path: string): Promise<string> {
+  photoBase ??= Filesystem.getUri({ directory: Directory.Library, path: 'photos' })
+    .then((result) => result.uri.replace(/\/?$/, '/'))
+    .catch((error) => {
+      photoBase = null
+      throw error
+    })
+  return (await photoBase) + path.slice('photos/'.length)
+}
 export async function nativeGetPhoto(id: string, thumbnail = false): Promise<Blob | null> {
   safeId(id)
   const db = await database(),
@@ -197,6 +209,14 @@ export async function nativeGetPhoto(id: string, thumbnail = false): Promise<Blo
   const row = rows.values?.[0] as { path: string; thumbnail: string | null } | undefined
   const path = thumbnail ? (row?.thumbnail ?? row?.path) : row?.path
   if (!path || !/^photos\/[a-f0-9-]{36}\.jpg$/.test(path)) return null
+  // readFile은 사진을 base64 문자열로 브리지에 실어 보내 느리고 메모리를 크게 쓴다(QA #4 실측: 백업 시간의
+  // 절반). WebView 로컬 서버로 파일을 바로 받으면 바이트 그대로 Blob이 된다. 실패하면 예전 길로 읽는다.
+  try {
+    const response = await fetch(Capacitor.convertFileSrc(await photoUri(path)))
+    if (response.ok) return new Blob([await response.blob()], { type: 'image/jpeg' })
+  } catch {
+    // 아래 readFile로 다시 시도한다.
+  }
   try {
     const file = await Filesystem.readFile({ directory: Directory.Library, path })
     if (typeof file.data !== 'string') return file.data

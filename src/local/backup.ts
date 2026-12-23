@@ -9,6 +9,7 @@ import {
   type StoredPhoto
 } from './model'
 import { getPhoto, mutate } from './storage'
+import { isNativeDevice } from './platform'
 import { prepareThumbnail } from '../lib/image-preparation'
 
 const encoder = new TextEncoder(),
@@ -17,6 +18,13 @@ const plainMagic = encoder.encode('BALJ0001'),
   encryptedMagic = encoder.encode('BALJENC1')
 const ITERATIONS = 310_000
 const MAX_MANIFEST = 12 * 1024 * 1024
+/*
+ * 백업은 사진 전체를 메모리에 올려 한 번에 암호화한다(AES-GCM은 나눠 암호화하지 않음). 에뮬레이터 실측에서
+ * 72MB 백업에 WebView 렌더러 메모리가 145~250MB 늘었다(QA #4). 256MB면 0.5~0.9GB라 저사양 폰에서
+ * 앱이 꺼질 수 있어, 앱에서는 파일 하나를 100MB로 묶는다. 넘으면 기간을 나눠 백업하고, 복원은 같은
+ * 맵에 합쳐진다(QA #3).
+ */
+export const BACKUP_LIMIT_BYTES = isNativeDevice ? 100 * 1024 * 1024 : MAX_TRANSFER_BYTES
 type BackupManifest = {
   schema: 1
   createdAt: string
@@ -48,7 +56,10 @@ export async function createBackup(state: LocalState, password: string): Promise
   let bytes = 0
   for (const photo of files.values()) {
     bytes += photo.bytes
-    if (bytes > MAX_TRANSFER_BYTES) throw new Error('백업 한 번의 사진 합계는 256MB까지 지원해요.')
+    if (bytes > BACKUP_LIMIT_BYTES)
+      throw new Error(
+        `백업 파일 하나에는 사진 ${BACKUP_LIMIT_BYTES / 1024 / 1024}MB까지 담을 수 있어요. 기간을 나눠 백업해주세요.`
+      )
     const blob = await getPhoto(photo.id)
     if (!blob || blob.size !== photo.bytes || (await digest(blob)) !== photo.hash)
       throw new Error('일부 사진을 찾지 못했어요. 기록을 확인한 뒤 다시 백업해주세요.')
@@ -186,7 +197,7 @@ export async function readBackup(
   return { maps, photos }
 }
 /*
- * QA #3: 256MB를 넘는 맵은 기간을 나눠 여러 파일로 백업한다. 파일마다 새 맵을 만들면 복원 뒤 한 맵이
+ * QA #3: 파일 하나의 상한을 넘는 맵은 기간을 나눠 여러 파일로 백업한다. 파일마다 새 맵을 만들면 복원 뒤 한 맵이
  * 여러 개로 쪼개지고, 같은 파일을 두 번 복원하면 기록이 두 벌 생긴다. 그래서 같은 원본 맵(이 기기의
  * 원본 맵이나 앞서 복원한 맵)이 있으면 그 맵에 합치고, 이미 있는 기록(원본 기록 ID가 같은 것)은 건너뛴다.
  * 이미 있는 기록은 이 기기에서 고쳤을 수 있으므로 백업 내용으로 덮어쓰지 않는다.

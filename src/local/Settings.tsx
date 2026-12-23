@@ -4,7 +4,7 @@ import { Button } from '../components/ui/button'
 import { todayKst } from '../lib/format-date'
 import { newMap, type LocalMap, type LocalState } from './model'
 import { getState, mutate, requestPersistence } from './storage'
-import { createBackup, restoreBackup } from './backup'
+import { BACKUP_LIMIT_BYTES, createBackup, restoreBackup } from './backup'
 import { createShare, DeviceShare, disconnectShare, joinShare, type ShareStatus } from './sharing'
 import { ConfirmDialog, Layer, Modal } from './components'
 import { catalog } from './catalog'
@@ -486,8 +486,9 @@ export function Settings({ state, map, status, connection, busy, error, perform,
               </label>
             </div>
             <p className="local-muted">
-              파일 하나에 사진 합계 256MB까지 담을 수 있어요. 기록이 많으면 맵·기간을 나눠
-              백업해주세요. 날짜를 비워두면 전체 기간을 담아요.
+              파일 하나에 사진 합계 {BACKUP_LIMIT_BYTES / 1024 / 1024}MB까지 담을 수 있어요. 기록이
+              많으면 기간을 나눠 백업해주세요. 나눈 파일은 복원할 때 한 맵으로 합쳐져요. 날짜를 비워두면 전체
+              기간을 담아요.
             </p>
             <Button
               type="button"
