@@ -1,0 +1,559 @@
+import { spawn } from 'node:child_process'
+import { mkdtemp, mkdir, rm, readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+await mkdir('tmp', { recursive: true })
+const directory = await mkdtemp(resolve('tmp/local-test-'))
+const port = process.env.TEST_LOCAL_PORT || '5183',
+  base = 'http://127.0.0.1:' + port
+const server = spawn(
+  process.execPath,
+  ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', port, '--strictPort'],
+  {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      VITE_STORAGE_BACKEND: 'local',
+      SHARE_STATE_PATH: resolve(directory, 'sharing.json')
+    }
+  }
+)
+let output = ''
+server.stdout.on('data', (value) => (output += value))
+server.stderr.on('data', (value) => (output += value))
+let browser,
+  passed = 0
+const errors = []
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==',
+  'base64'
+)
+async function check(name, action) {
+  await action()
+  passed++
+  console.log('PASS ' + name)
+}
+async function pageFor(context) {
+  const page = await context.newPage()
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('dialog', (dialog) => void dialog.accept())
+  await page.goto(base)
+  await page.getByRole('heading', { name: '오늘의 발자취는 어디인가요' }).waitFor()
+  return page
+}
+async function tab(page, name) {
+  await page
+    .getByRole('navigation', { name: '주 메뉴' })
+    .getByRole('button', { name, exact: true })
+    .click()
+}
+async function close(page) {
+  await page.getByRole('dialog').getByRole('button', { name: '닫기', exact: true }).last().click()
+}
+async function makeRecord(page, title, photo = false) {
+  await tab(page, '지도')
+  await page.getByRole('textbox', { name: '역 이름 검색' }).fill('성수')
+  await page.locator('.local-results button').first().click()
+  await page.getByRole('button', { name: '이 역에 기록 남기기 ＋', exact: true }).click()
+  await page.getByLabel('장소 이름', { exact: false }).fill(title)
+  await page.getByLabel('기억할 이야기', { exact: false }).fill('사진과 함께 남긴 실제 기기 기록')
+  if (photo) {
+    await page
+      .getByLabel('사진 파일 선택')
+      .setInputFiles({ name: 'memory.png', mimeType: 'image/png', buffer: png })
+    await page.getByAltText('첨부 사진 1').waitFor()
+  }
+  await page.getByRole('button', { name: '저장', exact: true }).click()
+  await page.getByRole('dialog').getByRole('heading', { name: title, exact: true }).waitFor()
+  await close(page)
+}
+async function visiblePhoto(page) {
+  await page.locator('.local-record img').first().waitFor()
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll('.local-record img')].some(
+      (image) => image.complete && image.naturalWidth > 0
+    )
+  )
+}
+async function connect(host, guest) {
+  await tab(host, '내 정보')
+  await host.getByRole('button', { name: '이 맵의 공유 코드 만들기' }).click()
+  const code = (await host.getByLabel('공유 코드', { exact: true }).textContent()).trim()
+  await tab(guest, '내 정보')
+  await guest.getByLabel('초대받은 공유 코드').fill(code)
+  await guest.getByRole('button', { name: '코드로 연결 요청' }).click()
+  await host.getByTestId('pair-phrase').waitFor()
+  await host.getByRole('button', { name: '이 기기 연결 허용' }).click()
+  await guest
+    .getByText('최신 기록과 사진을 기기에 저장했어요.', { exact: true })
+    .waitFor({ timeout: 60000 })
+}
+async function edit(page, title) {
+  await tab(page, '기록')
+  await page
+    .locator('.local-record')
+    .filter({ has: page.getByRole('heading', { name: title, exact: true }) })
+    .getByRole('button')
+    .click()
+  await page.getByRole('dialog').getByRole('button', { name: '수정', exact: true }).click()
+}
+try {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (server.exitCode !== null) throw new Error(output)
+    try {
+      if ((await fetch(base)).ok) break
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    if (attempt === 99) throw new Error('Vite 준비 실패: ' + output)
+  }
+  browser = await chromium.launch({
+    headless: true,
+    channel: process.env.TEST_BROWSER_CHANNEL || 'msedge'
+  })
+  const hostContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } }),
+    guestContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const host = await pageFor(hostContext),
+    guest = await pageFor(guestContext)
+  let downloadPath
+  await check('로그인 없이 시작하고 Supabase 요청 없음', async () => {
+    const requests = []
+    hostContext.on('request', (request) => requests.push(request.url()))
+    await host.reload()
+    await host.getByRole('button', { name: '첫 기록 남기기 ＋' }).waitFor()
+    assert(!requests.some((url) => url.includes('supabase.co') || url.includes('/auth/v1/')))
+  })
+  await check('실제 사진 전처리·기기 저장·재시작 후 복원', async () => {
+    await makeRecord(host, '성수 첫 기억', true)
+    await host.reload()
+    await tab(host, '기록')
+    await host.getByRole('heading', { name: '성수 첫 기억', exact: true }).waitFor()
+    await visiblePhoto(host)
+    await host.screenshot({ path: resolve(directory, 'desktop.png'), fullPage: true })
+    await tab(host, '지도')
+    await host.getByRole('textbox',{name:'역 이름 검색'}).fill('성수')
+    await host.locator('.local-results button').first().click()
+    await host.waitForTimeout(200)
+    await host.screenshot({path:resolve(directory,'map-desktop.png'),fullPage:true})
+  })
+  await check('암호화 전체 백업 생성', async () => {
+    await tab(host, '내 정보')
+    await host.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
+    await host.getByLabel('백업 암호', { exact: true }).fill('test-passphrase-2026')
+    const promise = host.waitForEvent('download')
+    await host.getByRole('button', { name: '전체 맵·사진 백업 파일 만들기' }).click()
+    const download = await promise
+    downloadPath = resolve(directory, 'backup.baljachwi')
+    await download.saveAs(downloadPath)
+    await host.getByText('암호화 백업 파일을 만들었어요.', { exact: false }).waitFor()
+  })
+  /**
+   * 앱이 만든 BALJENC2(60만 회) 백업을 이전 형식 BALJENC1(31만 회)로 다시 암호화한다.
+   * 업데이트 전에 만든 백업도 계속 복원되는지 확인하려는 것이다.
+   * @param {string} source @param {string} password @param {string} target
+   */
+  async function toLegacyBackup(source, password, target) {
+    const file = await readFile(source), { subtle } = globalThis.crypto
+    assert.equal(file.subarray(0, 8).toString(), 'BALJENC2')
+    /** @param {Uint8Array} salt @param {number} iterations */
+    const key = async (salt, iterations) => subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+      await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']),
+      { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    const header = file.subarray(0, 36)
+    const plain = await subtle.decrypt({ name: 'AES-GCM', iv: header.subarray(24, 36), additionalData: header },
+      await key(header.subarray(8, 24), 600_000), file.subarray(36))
+    const legacy = Buffer.concat([Buffer.from('BALJENC1'), header.subarray(8, 36)])
+    const encrypted = await subtle.encrypt({ name: 'AES-GCM', iv: legacy.subarray(24, 36), additionalData: legacy },
+      await key(legacy.subarray(8, 24), 310_000), plain)
+    await writeFile(target, Buffer.concat([legacy, Buffer.from(encrypted)]))
+  }
+  await check('다른 기기에 사진 포함 백업 복원·잘못된 암호는 원본 보존·이전 형식 백업을 다시 복원해도 중복 없음', async () => {
+    await tab(guest, '내 정보')
+    await guest.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
+    await guest.getByLabel('복원할 백업 파일').setInputFiles(downloadPath)
+    await guest.getByLabel('백업 암호', { exact: true }).fill('wrong-passphrase')
+    await guest.getByRole('button', { name: '백업에서 복원', exact: true }).click()
+    await guest.getByRole('dialog').getByRole('alert').waitFor()
+    await guest.getByLabel('백업 암호', { exact: true }).fill('test-passphrase-2026')
+    await guest.getByRole('button', { name: '백업에서 복원', exact: true }).click()
+    await guest.getByText(/^기록 [1-9]\d*개를 복원했어요\.$/).waitFor()
+    const maps = guest.getByLabel('현재 맵', { exact: true }).locator('option')
+    const count = await maps.count()
+    // 같은 백업을 다시 복원하면 앞서 복원한 맵에 합쳐지고 기록은 두 벌이 되지 않는다(QA #3).
+    // 이번에는 이전 형식(BALJENC1)으로 다시 암호화한 파일을 써서 하위 호환도 함께 확인한다.
+    const legacyPath = resolve(directory, 'backup-legacy.baljachwi')
+    await toLegacyBackup(downloadPath, 'test-passphrase-2026', legacyPath)
+    await guest.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
+    await guest.getByLabel('복원할 백업 파일').setInputFiles(legacyPath)
+    await guest.getByLabel('백업 암호', { exact: true }).fill('test-passphrase-2026')
+    await guest.getByRole('button', { name: '백업에서 복원', exact: true }).click()
+    await guest.getByText(/^기록 0개를 복원했어요\. 이미 있는 기록 [1-9]\d*개는 그대로 두었어요\.$/).waitFor()
+    assert.equal(await maps.count(), count)
+    await tab(guest, '기록')
+    await visiblePhoto(guest)
+    await guest.screenshot({ path: resolve(directory, 'mobile.png'), fullPage: true })
+    await tab(guest, '지도')
+    await guest.getByRole('textbox',{name:'역 이름 검색'}).fill('성수')
+    await guest.locator('.local-results button').first().click()
+    await guest.waitForTimeout(200)
+    await guest.screenshot({path:resolve(directory,'map-mobile.png'),fullPage:true})
+  })
+  await check('공유 코드 승인 후 실제 WebRTC 사진 전송', async () => {
+    await host.getByRole('button', { name: '이 맵의 공유 코드 만들기' }).click()
+    const code = (await host.getByLabel('공유 코드', { exact: true }).textContent()).trim()
+    await tab(guest, '내 정보')
+    await guest.getByLabel('초대받은 공유 코드').fill(code)
+    await guest.getByRole('button', { name: '코드로 연결 요청' }).click()
+    await host.getByTestId('pair-phrase').waitFor()
+    await guest.getByTestId('pair-phrase').waitFor()
+    assert.equal(
+      await host.getByTestId('pair-phrase').textContent(),
+      await guest.getByTestId('pair-phrase').textContent()
+    )
+    await host.getByRole('button', { name: '이 기기 연결 허용' }).click()
+    await guest
+      .getByText('최신 기록과 사진을 기기에 저장했어요.', { exact: true })
+      .waitFor({ timeout: 60000 })
+    await tab(guest, '기록')
+    await visiblePhoto(guest)
+    assert.equal(
+      await guest.getByRole('button', { name: '기록 남기기 ＋', exact: true }).count(),
+      0
+    )
+  })
+  await check('원본 변경을 받은 맵에 동기화', async () => {
+    await makeRecord(host, '추가한 두 번째 기록')
+    await tab(host, '기록')
+    await guest
+      .getByRole('heading', { name: '추가한 두 번째 기록', exact: true })
+      .waitFor({ timeout: 30000 })
+  })
+  await check('해제하면 양쪽 개인 맵·사진 보존·독립 수정', async () => {
+    await tab(guest, '내 정보')
+    await guest.getByRole('button', { name: '연결 끊고 개인 맵으로' }).click()
+    await guest.getByRole('alertdialog').getByRole('button', { name: '연결 끊기', exact: true }).click()
+    await guest.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor()
+    await host.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor({ timeout: 20000 })
+    await makeRecord(guest, '해제 뒤 나만의 기록')
+    await tab(guest, '기록')
+    await visiblePhoto(guest)
+    await tab(host, '기록')
+    assert.equal(
+      await host.getByRole('heading', { name: '해제 뒤 나만의 기록', exact: true }).count(),
+      0
+    )
+    await host.reload()
+    await guest.reload()
+    await tab(host, '기록')
+    await tab(guest, '기록')
+    await guest.getByRole('heading', { name: '해제 뒤 나만의 기록', exact: true }).waitFor()
+    await visiblePhoto(guest)
+    await visiblePhoto(host)
+  })
+  await check('모바일 가로 넘침·런타임 오류 없음', async () => {
+    assert.equal(
+      await guest.evaluate(() => document.documentElement.scrollWidth > innerWidth),
+      false
+    )
+    assert.deepEqual(errors, [])
+  })
+  await check('다른 탭의 수정과 충돌하면 덮어쓰지 않음', async () => {
+    const other = await pageFor(hostContext)
+    await edit(host, '성수 첫 기억')
+    await edit(other, '성수 첫 기억')
+    await host.getByLabel('기억할 이야기', { exact: false }).fill('먼저 저장한 최신 기록')
+    await host.getByRole('button', { name: '저장', exact: true }).click()
+    await close(host)
+    await other.getByLabel('기억할 이야기', { exact: false }).fill('덮어쓰면 안 되는 오래된 수정')
+    await other.getByRole('button', { name: '저장', exact: true }).click()
+    await other.getByRole('dialog').getByRole('alert').waitFor()
+    await close(other)
+    // 쓰던 내용이 있으면 나가기 전에 확인한다(브라우저 confirm 대신 앱 대화상자).
+    await other.getByRole('alertdialog').getByRole('button', { name: '나가기', exact: true }).click()
+    await other.getByRole('dialog').getByText('먼저 저장한 최신 기록', { exact: true }).waitFor()
+    await other.close()
+  })
+  await check('큰 맵 전송·비공개 맵 격리·페이지 재시작 후 재연결', async () => {
+    await host.evaluate(async () => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        const map = state.maps.find((map) => map.id === state.selectedMapId),
+          sample = map.records[0]
+        map.records.push(
+          ...Array.from({ length: 80 }, (_, index) => ({
+            ...sample,
+            id: crypto.randomUUID(),
+            place: '큰 맵 기록 ' + index,
+            note: '긴 이야기'.repeat(120),
+            photos: [],
+            date: '2020-01-01',
+            createdAt: '2020-01-01T00:00:00.000Z'
+          }))
+        )
+        map.revision++
+        state.maps.push({
+          id: crypto.randomUUID(),
+          title: '공유하지 않는 맵',
+          revision: 0,
+          share: null,
+          records: [
+            {
+              ...sample,
+              id: crypto.randomUUID(),
+              place: '전송되면 안 되는 비공개 기록',
+              photos: []
+            }
+          ]
+        })
+      })
+    })
+    await connect(host, guest)
+    await tab(guest, '기록')
+    await guest.getByText('기록 82개', { exact: true }).waitFor()
+    assert.equal(
+      await guest
+        .getByRole('heading', { name: '전송되면 안 되는 비공개 기록', exact: true })
+        .count(),
+      0
+    )
+    await guest.getByRole('button', { name: '기록 더 보기' }).click()
+    await guest.getByRole('heading', { name: '큰 맵 기록 0', exact: true }).waitFor()
+    await guest.reload()
+    await host.reload()
+    await makeRecord(host, '재연결 뒤의 기록')
+    await tab(guest, '기록')
+    await guest
+      .getByRole('heading', { name: '재연결 뒤의 기록', exact: true })
+      .waitFor({ timeout: 60000 })
+  })
+  await check('사진 전송 중단은 마지막 완전한 맵을 보존하고 재시도 가능', async () => {
+    await host.evaluate(() => {
+      window.originalDataSend = RTCDataChannel.prototype.send
+      RTCDataChannel.prototype.send = function (data) {
+        if (data instanceof ArrayBuffer) return
+        return window.originalDataSend.call(this, data)
+      }
+    })
+    await makeRecord(host, '전송 중단 사진', true)
+    await guest
+      .getByText('사진을 끝까지 받지 못했어요.', { exact: false })
+      .first()
+      .waitFor({ timeout: 30000 })
+    assert.equal(
+      await guest.getByRole('heading', { name: '전송 중단 사진', exact: true }).count(),
+      0
+    )
+    await host.evaluate(() => {
+      RTCDataChannel.prototype.send = window.originalDataSend
+      delete window.originalDataSend
+    })
+    await tab(host, '내 정보')
+    await host.getByRole('button', { name: '연결 다시 시도' }).click()
+    await guest
+      .getByRole('heading', { name: '전송 중단 사진', exact: true })
+      .waitFor({ timeout: 60000 })
+  })
+  await check('받은 공유 맵은 수정·삭제·작성 버튼을 숨김', async () => {
+    await tab(guest, '기록')
+    assert.equal(await guest.getByRole('button', { name: '기록 남기기 ＋' }).count(), 0)
+    await guest
+      .locator('.local-record')
+      .filter({ has: guest.getByRole('heading', { name: '전송 중단 사진', exact: true }) })
+      .getByRole('button')
+      .click()
+    const detail = guest.getByRole('dialog')
+    await detail.getByRole('heading', { name: '전송 중단 사진', exact: true }).waitFor()
+    assert.equal(await detail.getByRole('button', { name: '수정', exact: true }).count(), 0)
+    assert.equal(await detail.getByRole('button', { name: '더보기' }).count(), 0)
+    await close(guest)
+    await tab(guest, '지도')
+    await guest.getByRole('textbox', { name: '역 이름 검색' }).fill('성수')
+    await guest.locator('.local-results button').first().click()
+    await guest.getByText('번 방문', { exact: false }).first().waitFor()
+    assert.equal(await guest.getByRole('button', { name: '이 역에 기록 남기기 ＋' }).count(), 0)
+  })
+  await check('연결 서버가 끊겨도 개인 맵 전환하고 복귀 후 상대에게 해제 전달', async () => {
+    await guestContext.route('**/api/device-share/**', (route) => route.abort())
+    await tab(guest, '내 정보')
+    await guest.getByRole('button', { name: '연결 끊고 개인 맵으로' }).click()
+    await guest.getByRole('alertdialog').getByRole('button', { name: '연결 끊기', exact: true }).click()
+    await guest.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor()
+    await guest.getByText('상대에게 해제 사실을 전달하려면', { exact: false }).waitFor()
+    await guestContext.unroute('**/api/device-share/**')
+    await guest.evaluate(() => dispatchEvent(new Event('online')))
+    await host.getByText('독립된 개인 맵이에요.', { exact: false }).waitFor({ timeout: 20000 })
+    await tab(guest, '기록')
+    await visiblePhoto(guest)
+    assert.deepEqual(errors, [])
+  })
+  // 개편 화면 시나리오는 공유 상태와 섞이지 않도록 새 기기(빈 저장소)에서 돌린다.
+  const soloContext = await browser.newContext({ viewport: { width: 360, height: 780 } })
+  const solo = await pageFor(soloContext)
+  const overflow = () => solo.evaluate(() => document.documentElement.scrollWidth > innerWidth)
+  await check('첫 사용 카드에서 역을 고르고 하단 탭으로 화면 전환', async () => {
+    await solo.getByRole('heading', { name: '어느 역에서 시작할까요?' }).waitFor()
+    await solo.locator('.local-start-stations').getByRole('button', { name: '강남', exact: true }).click()
+    await solo.getByText('미방문', { exact: true }).waitFor()
+    assert.equal(await solo.getByRole('heading', { name: '어느 역에서 시작할까요?' }).count(), 0)
+    for (const [name, hash] of [['기록', '#timeline'], ['내 정보', '#settings'], ['지도', '#map']]) {
+      await tab(solo, name)
+      await solo.waitForFunction((value) => location.hash === value, hash)
+      assert.equal(await overflow(), false, name + ' 탭 가로 넘침')
+    }
+  })
+  await check('화면 모드 선택이 재시작 후에도 유지', async () => {
+    await tab(solo, '내 정보')
+    await solo.getByRole('group', { name: '화면 모드' }).getByRole('button', { name: '다크' }).click()
+    await solo.reload()
+    // 내 정보(#settings)에서 다시 열리므로 그 화면 제목을 기다린다.
+    await solo.getByRole('heading', { name: '내 정보', exact: true }).waitFor()
+    assert.equal(await solo.evaluate(() => document.documentElement.classList.contains('dark')), true)
+    await tab(solo, '내 정보')
+    const dark = solo.getByRole('group', { name: '화면 모드' }).getByRole('button', { name: '다크' })
+    assert.equal(await dark.getAttribute('aria-pressed'), 'true')
+    await solo.screenshot({ path: resolve(directory, 'settings-dark-360.png'), fullPage: true })
+    await solo.getByRole('group', { name: '화면 모드' }).getByRole('button', { name: '라이트' }).click()
+    assert.equal(await solo.evaluate(() => document.documentElement.classList.contains('light')), true)
+  })
+  await check('기록 작성 중 입력칸의 Enter는 저장하지 않고, 역 검색의 Enter는 첫 결과를 고름', async () => {
+    await tab(solo, '지도')
+    await solo.getByRole('textbox', { name: '역 이름 검색' }).fill('성수')
+    await solo.locator('.local-results button').first().click()
+    await solo.getByRole('button', { name: '이 역에 기록 남기기 ＋', exact: true }).click()
+    const editor = solo.getByRole('dialog')
+    await editor.getByLabel('장소 이름', { exact: false }).fill('엔터 테스트')
+    await editor.getByLabel('장소 이름', { exact: false }).press('Enter')
+    const search = editor.getByLabel('기록할 역 검색')
+    await search.fill('강남')
+    await search.press('Enter')
+    assert.equal(await search.inputValue(), '')
+    await editor.getByText(/강남/).first().waitFor()
+    // 저장됐다면 상세 화면으로 바뀌고 알림이 뜬다. 작성 화면이 그대로여야 한다.
+    await editor.getByRole('heading', { name: '발자취 남기기' }).waitFor()
+    assert.equal(await solo.getByRole('status').filter({ hasText: '저장했어요' }).count(), 0)
+    await editor.getByRole('button', { name: '닫기', exact: true }).first().click()
+    await solo.getByRole('alertdialog').getByRole('button', { name: '나가기', exact: true }).click()
+    await tab(solo, '기록')
+    await solo.getByRole('heading', { name: '아직 기록이 없어요' }).waitFor()
+    assert.deepEqual(errors, [])
+  })
+  await check('기록 수정 중 뒤로가기는 확인 후 계속 쓰고, 저장·삭제가 화면에 반영', async () => {
+    await makeRecord(solo, '수정 전 제목')
+    await edit(solo, '수정 전 제목')
+    await solo.getByLabel('장소 이름', { exact: false }).fill('수정 후 제목')
+    await solo.goBack()
+    const leave = solo.getByRole('alertdialog')
+    await leave.getByRole('heading', { name: '수정한 내용이 사라져요' }).waitFor()
+    await leave.getByRole('button', { name: '계속 쓰기', exact: true }).click()
+    await solo.getByRole('button', { name: '저장', exact: true }).click()
+    await solo.getByRole('status').filter({ hasText: '저장했어요' }).waitFor()
+    const detail = solo.getByRole('dialog')
+    await detail.getByRole('heading', { name: '수정 후 제목', exact: true }).waitFor()
+    await detail.getByRole('button', { name: '더보기' }).click()
+    await detail.getByRole('button', { name: '삭제', exact: true }).click()
+    await solo.getByRole('alertdialog').getByRole('button', { name: '삭제', exact: true }).click()
+    await solo.getByRole('status').filter({ hasText: '삭제했어요' }).waitFor()
+    await tab(solo, '기록')
+    await solo.getByRole('heading', { name: '아직 기록이 없어요' }).waitFor()
+    assert.equal(await solo.evaluate(() => history.state?.dbjLayers ?? 0), 0)
+    assert.equal(await overflow(), false)
+    assert.deepEqual(errors, [])
+  })
+  await check('기록이 쌓이면 백업 알림을 띄우고, 지금 백업은 백업 창을 열고, 나중에는 다시 열어도 숨김', async () => {
+    for (const title of ['백업 알림 1', '백업 알림 2', '백업 알림 3']) await makeRecord(solo, title)
+    await tab(solo, '기록')
+    const card = solo.getByRole('region', { name: '기록 3개가 이 브라우저에만 있어요' })
+    await card.waitFor()
+    assert.equal(await overflow(), false)
+    await solo.screenshot({ path: resolve(directory, 'backup-reminder-360.png') })
+    await card.getByRole('button', { name: '지금 백업', exact: true }).click()
+    // 열린 백업 창이 나머지 화면을 보조기술에서 가리므로 탭 이동은 주소로 확인한다.
+    await solo.getByRole('dialog').getByLabel('백업 암호', { exact: true }).waitFor()
+    assert.equal(await solo.evaluate(() => location.hash), '#settings')
+    await close(solo)
+    await tab(solo, '기록')
+    await card.getByRole('button', { name: '나중에', exact: true }).click()
+    assert.equal(await card.count(), 0)
+    await solo.reload()
+    await solo.getByRole('heading', { name: '백업 알림 3', exact: true }).waitFor()
+    assert.equal(await card.count(), 0)
+    assert.deepEqual(errors, [])
+  })
+  await check('상세 ⋯ 메뉴는 바깥 클릭·Esc로 닫히고, 브라우저 앞으로 뒤에도 층이 바르게 닫힘', async () => {
+    await tab(solo, '기록')
+    const open = () =>
+      solo
+        .locator('.local-record')
+        .filter({ has: solo.getByRole('heading', { name: '백업 알림 1', exact: true }) })
+        .getByRole('button')
+        .click()
+    await open()
+    const detail = solo.getByRole('dialog')
+    const more = detail.getByRole('button', { name: '더보기' })
+    await more.click()
+    await detail.getByRole('heading', { name: '백업 알림 1', exact: true }).click()
+    await detail.getByRole('button', { name: '삭제', exact: true }).waitFor({ state: 'detached' })
+    await more.click()
+    await solo.keyboard.press('Escape')
+    await detail.getByRole('button', { name: '삭제', exact: true }).waitFor({ state: 'detached' })
+    // Esc는 메뉴만 닫고 상세 층은 남겨야 한다.
+    assert.equal(await detail.count(), 1)
+    await solo.goBack()
+    await detail.waitFor({ state: 'detached' })
+    await solo.goForward()
+    await open()
+    await detail.getByRole('button', { name: '닫기', exact: true }).first().click()
+    await detail.waitFor({ state: 'detached' })
+    assert.equal(await solo.evaluate(() => history.state?.dbjLayers ?? 0), 0)
+    assert.deepEqual(errors, [])
+  })
+  await check('내 정보에서 개인정보 처리방침을 앱 위 층으로 열고 닫음', async () => {
+    await tab(solo, '내 정보')
+    await solo.getByRole('link', { name: '개인정보 처리방침', exact: true }).click()
+    const layer = solo.getByRole('dialog', { name: '개인정보 처리방침' })
+    await layer.waitFor()
+    const policy = solo.frameLocator('iframe[title="개인정보 처리방침 본문"]')
+    await policy.getByRole('heading', { name: '한눈에 보기' }).waitFor()
+    // 층 안에서 '돌아가기'를 누르면 앱이 겹쳐 뜨므로 숨겨져 있어야 한다.
+    assert.equal(await policy.getByRole('link', { name: /돌아가기/ }).isVisible(), false)
+    assert.equal(solo.url().endsWith('#settings'), true)
+    await solo.screenshot({ path: resolve(directory, 'privacy-360.png') })
+    await solo.keyboard.press('Escape')
+    await layer.waitFor({ state: 'detached' })
+    // 공개 URL로 직접 열면 웹 사용자를 위한 돌아가기 링크가 보인다.
+    const page = await solo.context().newPage()
+    await page.goto(new URL('/privacy.html', solo.url()).href)
+    await page.getByRole('link', { name: /돌아가기/ }).waitFor()
+    await page.close()
+    assert.deepEqual(errors, [])
+  })
+  console.log(JSON.stringify({ passed, artifacts: directory }))
+} catch (error) {
+  console.error(error)
+  if (browser)
+    for (const [i, context] of browser.contexts().entries())
+      for (const [j, page] of context.pages().entries()) {
+        await page
+          .screenshot({ path: resolve(directory, `failure-${i}-${j}.png`), fullPage: true })
+          .catch(() => {})
+        console.error(
+          (
+            await page
+              .locator('body')
+              .innerText()
+              .catch(() => '')
+          ).slice(-2200)
+        )
+      }
+  console.error(output.slice(-1800))
+  process.exitCode = 1
+} finally {
+  await browser?.close()
+  server.kill()
+  await once(server, 'exit').catch(() => {})
+  await rm(resolve(directory, 'sharing.json'), { force: true })
+}

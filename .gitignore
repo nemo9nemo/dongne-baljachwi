@@ -22,3 +22,18 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# 로컬 검증 로그·기존 작업 보존 패치
+/tmp/
+
+# Android 업로드 키와 빌드 산출물은 소스에 포함하지 않는다.
+*.jks
+*.keystore
+*.p12
+*.pfx
+/output/android/
+
+# 실 키가 든 환경 파일은 어떤 이름이든 커밋하지 않는다. 예시 파일만 공유한다.
+.env
+.env.*
+!.env.example

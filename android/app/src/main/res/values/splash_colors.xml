@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 시작 화면 바탕. 앱 배경(tokens.css의 paper)과 같게 해 첫 화면으로 넘어갈 때 번쩍이지 않게 한다. -->
+    <color name="splash_background">#FAFAF7</color>
+</resources>
