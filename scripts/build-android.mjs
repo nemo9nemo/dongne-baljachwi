@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadEnv } from 'vite'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const mode = process.argv[2]
@@ -12,7 +13,8 @@ if (mode !== 'debug' && mode !== 'release') {
 }
 /** @type {NodeJS.ProcessEnv} */
 const env = { ...process.env, VITE_STORAGE_BACKEND: 'local' }
-if (mode === 'release' && !env.VITE_SHARE_SERVER) {
+// Vite는 .env.production 같은 파일의 VITE_SHARE_SERVER도 앱에 넣으므로, 공유를 숨길지 정할 때도 같은 값을 본다.
+if (mode === 'release' && !env.VITE_SHARE_SERVER && !loadEnv('production', root, 'VITE_').VITE_SHARE_SERVER) {
   // 운영 공유 서버 주소 없이 만든 출시 앱은 공유가 동작하지 않으므로 메뉴를 숨긴다.
   env.VITE_SHARING = 'off'
   console.log('VITE_SHARE_SERVER가 없어 공유 메뉴를 숨긴 출시 빌드를 만듭니다.')

@@ -192,6 +192,14 @@ test('만료된 코드는 재참여와 대기를 종료하며 다른 연결을 �
     await unlink(statePath).catch(() => {})
   }
 })
+test('자기 코드로 참여해 승인 대기로 바꿔도 한 주소의 연결 전 방은 5개까지', async () =>
+  withServer({}, async (call) => {
+    for (let i = 0; i < 5; i++) {
+      const room = (await call('/rooms', 'POST')).body
+      assert.equal((await call('/join', 'POST', undefined, { code: room.code, name: '같은 기기' })).status, 200)
+    }
+    assert.equal((await call('/rooms', 'POST')).status, 429)
+  }))
 test('한 주소의 동시 대기 방은 5개까지, 프록시를 믿을 때만 X-Forwarded-For로 주소를 구분', async () => {
   /** @param {boolean} trustProxy @param {(create: (client: string) => Promise<number>) => Promise<void>} action */
   async function run(trustProxy, action) {

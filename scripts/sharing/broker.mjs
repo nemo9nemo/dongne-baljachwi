@@ -26,9 +26,10 @@ function matches(value, expected) {
   )
 }
 
-// 코드 대기 중인 방(10분 만료)의 전체 상한과 한 주소의 동시 대기 상한. 전체 상한은 대기 방만 센다 —
-// 연결된 방까지 세면 쌓인 연결 때문에, 또 여러 주소에서 방을 만들어 다른 사용자가 공유를 시작하지 못하게 된다.
-const MAX_WAITING = 5000, MAX_WAITING_PER_CLIENT = 5
+// 아직 연결되지 않은 방(코드 대기 waiting·승인 대기 pending)의 전체 상한과 한 주소의 동시 상한.
+// 연결된 방까지 세면 쌓인 연결 때문에 다른 사용자가 공유를 시작하지 못하게 된다. pending도 세는 이유는
+// 방을 만들고 자기 코드로 곧바로 참여하면 waiting에서 빠져 상한을 우회할 수 있기 때문이다(PR #10 QA).
+const MAX_UNPAIRED = 5000, MAX_UNPAIRED_PER_CLIENT = 5
 
 /**
  * 연결 정보만 중계한다. 기록/사진을 받는 API는 없으며 SDP는 메모리에만 보관한다.
@@ -47,7 +48,8 @@ export function createShareHandler({
   const rooms = new Map(/** @type {[string,Room][]} */ ([]))
   const queues = new Map(/** @type {[string,Signal[]][]} */ ([]))
   const attempts = new Map(/** @type {[string,{count:number,until:number}][]} */ ([]))
-  // 대기 방을 만든 주소. 상태 파일에는 남기지 않는다(재시작하면 대기 방도 곧 만료된다).
+  // 연결 전 방을 만든 주소. 상태 파일에는 남기지 않는다(IP를 디스크에 쌓지 않으려는 것. 재시작 직후에는
+  // 남아 있던 방을 주소별로 세지 못하지만 전체 상한은 그대로 걸린다).
   const creators = new Map(/** @type {[string,string][]} */ ([]))
   /** @param {Request} req */
   function clientOf(req) {
@@ -159,11 +161,14 @@ export function createShareHandler({
       const ip = clientOf(req)
       if (req.method === 'GET' && path === '/health') return send(res, 200, { ok: true, instance })
       if (req.method === 'POST' && path === '/rooms') {
-        const waiting = [...rooms.values()].filter((item) => item.status === 'waiting' && item.expiresAt > Date.now())
+        // pending은 만료 뒤에도 하루 동안 남으므로(prune) 만료 여부와 상관없이 센다.
+        const unpaired = [...rooms.values()].filter(
+          (item) => item.status === 'pending' || (item.status === 'waiting' && item.expiresAt > Date.now())
+        )
         if (
           limited(ip + 'create', 20) ||
-          waiting.length >= MAX_WAITING ||
-          waiting.filter((item) => creators.get(item.id) === ip).length >= MAX_WAITING_PER_CLIENT
+          unpaired.length >= MAX_UNPAIRED ||
+          unpaired.filter((item) => creators.get(item.id) === ip).length >= MAX_UNPAIRED_PER_CLIENT
         )
           return send(res, 429, { error: 'TRY_LATER' })
         const id = randomUUID(),
