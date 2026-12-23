@@ -12,9 +12,6 @@ if (mode !== 'debug' && mode !== 'release') {
 }
 /** @type {NodeJS.ProcessEnv} */
 const env = { ...process.env, VITE_STORAGE_BACKEND: 'local' }
-// 운영자·문의처가 빈 개인정보 처리방침으로는 스토어 심사를 통과할 수 없다. 테스트용 출시 빌드는 막지 않고 알리기만 한다.
-if (mode === 'release' && readFileSync(join(root, 'privacy.html'), 'utf8').includes('data-operator>출시 전 입력'))
-  console.warn('경고: privacy.html의 문의 이메일이 비어 있어요. 스토어 제출 전에 채워 주세요.')
 if (mode === 'release' && !env.VITE_SHARE_SERVER) {
   // 운영 공유 서버 주소 없이 만든 출시 앱은 공유가 동작하지 않으므로 메뉴를 숨긴다.
   env.VITE_SHARING = 'off'
