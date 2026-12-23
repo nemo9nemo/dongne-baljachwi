@@ -11,12 +11,15 @@ export function Photo({
   blob,
   alt,
   onClick,
+  actionLabel,
   thumbnail = false
 }: {
   id?: string
   blob?: Blob
   alt: string
   onClick?: () => void
+  /** 누르면 하는 일을 스크린 리더에 알린다. 기본은 크게 보기. */
+  actionLabel?: string
   thumbnail?: boolean
 }) {
   const { url, failed } = usePhotoUrl(id, thumbnail, blob)
@@ -29,7 +32,7 @@ export function Photo({
     <span className="local-photo-loading" role="img" aria-label={alt + ' 불러오는 중'} />
   )
   return onClick ? (
-    <button type="button" className="local-photo" onClick={onClick} aria-label={alt + ' 크게 보기'}>
+    <button type="button" className="local-photo" onClick={onClick} aria-label={actionLabel ?? alt + ' 크게 보기'}>
       {content}
     </button>
   ) : (

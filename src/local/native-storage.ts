@@ -10,9 +10,27 @@ const sqlite = new SQLiteConnection(CapacitorSQLite)
 let connection: Promise<SQLiteDBConnection> | null = null
 let pending: Promise<unknown> = Promise.resolve()
 
+/*
+ * WebView가 페이지를 다시 불러온 직후 첫 네이티브 호출의 응답이 가끔 사라진다(에뮬레이터에서 4회 중 1회
+ * 재현). 그러면 "불러오고 있어요"에서 영원히 멈추므로, 이 호출만 시간 제한을 두고 다시 묻는다.
+ * 플러그인은 살아 있어 두 번째 호출은 바로 응답한다.
+ */
+async function checkConsistency() {
+  for (let attempt = 1; ; attempt++) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 3000)
+    })
+    const result = await Promise.race([sqlite.checkConnectionsConsistency(), timeout])
+    clearTimeout(timer)
+    if (result) return result
+    if (attempt === 3) throw new Error('기기 저장소가 응답하지 않아요. 앱을 완전히 닫았다가 다시 열어 주세요.')
+  }
+}
+
 async function database(): Promise<SQLiteDBConnection> {
   connection ??= (async () => {
-    const consistent = await sqlite.checkConnectionsConsistency()
+    const consistent = await checkConsistency()
     const existing = await sqlite.isConnection('baljachwi_device', false)
     const db =
       consistent.result && existing.result

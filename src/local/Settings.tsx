@@ -512,25 +512,46 @@ export function Settings({ state, map, status, connection, busy, error, perform,
                   await exportBackup(blob, `동네발자취-${todayKst()}.baljachwi`)
                   await mutate((state) => {
                     state.lastBackup = new Date().toISOString()
+                    // 이 저장 자체가 version을 하나 올리므로 그 값을 기준으로 둔다. 백업을 만드는 사이
+                    // 다른 변경이 끼었으면 그 변경은 백업에 없으니 기준을 비운다(백업 알림 조건).
                     state.backupVersion =
-                      backupScope === 'all' && !backupStart && !backupEnd ? snapshot.version : null
+                      backupScope === 'all' &&
+                      !backupStart &&
+                      !backupEnd &&
+                      state.version === snapshot.version
+                        ? state.version + 1
+                        : null
                   })
                   setBackupDialog(false)
                   setPassword('')
-                }, '암호화 백업 파일을 만들었어요. 다운로드된 파일을 기기 밖의 안전한 곳에 보관해주세요.')
+                }, isNativeDevice
+                  ? '암호화 백업 파일을 만들었어요. 고른 곳(드라이브·메일 등)에 잘 저장됐는지 확인해 주세요.'
+                  : '암호화 백업 파일을 만들었어요. 다운로드된 파일을 기기 밖의 안전한 곳에 보관해주세요.')
               }
             >
-              전체 맵·사진 백업 파일 만들기
+              {backupScope === 'all' ? '전체 맵' : '현재 맵'}
+              {backupStart || backupEnd ? ' 기간' : ''}·사진 백업 파일 만들기
             </Button>
             <hr />
+            {/* 기본 파일 칸은 WebView 언어와 상관없이 "Choose File"로 나와서, 입력은 숨기고 우리 말 버튼으로 연다. */}
             <label>
               복원할 백업 파일
-              <input
-                aria-label="복원할 백업 파일"
-                type="file"
-                accept=".baljachwi"
-                onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)}
-              />
+              <span className="local-file-pick">
+                <span className="local-file-pick-button" aria-hidden="true">
+                  파일 고르기
+                </span>
+                <span className="local-file-pick-name" aria-hidden="true">
+                  {restoreFile?.name ?? '고른 파일 없음'}
+                </span>
+                {/* accept로 확장자를 걸지 않는다. Capacitor 파일 선택기는 MIME이 없는 ".baljachwi"를 받으면 빈 형식
+                    목록을 쓰다 앱이 꺼질 수 있다(일부 WebView). 파일 형식은 복원 때 표지·암호로 검증한다. */}
+                <input
+                  aria-label="복원할 백업 파일"
+                  className="local-sr"
+                  type="file"
+                  onChange={(event) => setRestoreFile(event.target.files?.[0] ?? null)}
+                />
+              </span>
             </label>
             <p className="local-muted">기존 맵을 덮어쓰지 않고 새 개인 맵으로 추가해요.</p>
             <Button

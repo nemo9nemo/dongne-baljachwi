@@ -2,12 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Button } from '../components/ui/button'
-import {
-  preparePhoto,
-  prepareThumbnail,
-  rejectionMessage,
-  rejectionOf
-} from '../lib/image-preparation'
+import { ACCEPTED_MIME, preparePhoto, prepareThumbnail } from '../lib/image-preparation'
 import { todayKst } from '../lib/format-date'
 import { lineGroupsOf, searchStations, stationByCode, stationLabel } from './catalog'
 import {
@@ -79,6 +74,20 @@ function Choices({
 }
 
 /** 기록 작성·수정 (시안 2026-12-21 확정안). 저장은 바뀐 것이 있고 역이 정해졌을 때만 열린다. */
+/*
+ * 기기 저장 모드의 사진 원본 상한. 예전 Supabase 버킷의 10MB 제한은 최신 휴대폰의 고화소 사진(50MP 이상)을
+ * 막았다. 어차피 긴 변 2048px로 다시 인코딩하므로, 디코딩 메모리가 감당할 정도까지만 받는다.
+ */
+const MAX_LOCAL_SOURCE_BYTES = 40 * 1024 * 1024
+
+function photoProblem(file: File): string | null {
+  // 확장자가 아니라 MIME으로 본다. HEIC는 type이 'image/heic' 또는 빈 문자열로 온다.
+  if (!(ACCEPTED_MIME as readonly string[]).includes(file.type))
+    return 'JPG·PNG·WebP만 넣을 수 있어요. HEIC 사진이면 다른 형식으로 저장해 주세요.'
+  if (file.size > MAX_LOCAL_SOURCE_BYTES) return '40MB 이하 사진만 넣을 수 있어요.'
+  return null
+}
+
 export function RecordEditor({
   map,
   record,
@@ -162,15 +171,27 @@ export function RecordEditor({
     setBusy(true)
     setError('')
     try {
-      if (files.length + draft.photos.length > MAX_PHOTOS)
-        throw new Error('사진은 기록마다 최대 10장까지 추가할 수 있어요.')
+      // 한 장이 문제여도 고른 사진 전체를 버리지 않는다. 받을 수 있는 만큼 받고, 뺀 사진만 알린다.
+      const room = MAX_PHOTOS - draft.photos.length,
+        chosen = [...files].slice(0, room),
+        skipped: string[] = []
+      if (files.length > room) skipped.push(`최대 ${MAX_PHOTOS}장이라 ${files.length - room}장은 넣지 않았어요.`)
       const additions: LocalPhoto[] = [],
         blobs: StoredPhoto[] = []
-      for (const file of files) {
-        const rejection = rejectionOf(file)
-        if (rejection) throw new Error(rejectionMessage(rejection, file.name))
-        const photo = await preparePhoto(file),
-          id = crypto.randomUUID()
+      for (const file of chosen) {
+        const problem = photoProblem(file)
+        if (problem) {
+          skipped.push(`${file.name} — ${problem}`)
+          continue
+        }
+        let photo
+        try {
+          photo = await preparePhoto(file)
+        } catch {
+          skipped.push(`${file.name} — 사진을 읽지 못했어요.`)
+          continue
+        }
+        const id = crypto.randomUUID()
         additions.push({
           id,
           bytes: photo.byteSize,
@@ -183,6 +204,7 @@ export function RecordEditor({
       }
       setDraft((previous) => ({ ...previous, photos: [...previous.photos, ...additions] }))
       setPrepared((previous) => [...previous, ...blobs])
+      if (skipped.length) setError(skipped.join(' '))
     } catch (error) {
       setError(errorMessage(error))
     } finally {
@@ -234,7 +256,21 @@ export function RecordEditor({
     results = searchStations(search)
   return (
     <Layer onClose={requestClose}>
-      <form className="local-layer-form" onSubmit={(event) => void save(event)}>
+      <form
+        className="local-layer-form"
+        onSubmit={(event) => void save(event)}
+        onKeyDown={(event) => {
+          // 입력칸의 Enter는 브라우저가 폼 제출로 바꿔, 일기·사진을 쓰기 전에 저장되고 화면이 닫힌다.
+          // 저장은 위쪽 "저장" 버튼으로만 한다. 여러 줄 입력(textarea)의 줄바꿈은 그대로 둔다.
+          // 한글 조합 중 Enter는 글자 확정에만 쓰이고 제출되지 않으니 막지 않는다.
+          if (
+            event.key === 'Enter' &&
+            !event.nativeEvent.isComposing &&
+            event.target instanceof HTMLInputElement
+          )
+            event.preventDefault()
+        }}
+      >
         <div className="local-layer-bar">
           <button type="button" className="local-icon-button" aria-label="닫기" onClick={requestClose}>
             ×
@@ -256,6 +292,7 @@ export function RecordEditor({
                     id={photo.id}
                     blob={prepared.find((item) => item.id === photo.id)?.blob}
                     alt={`첨부 사진 ${index + 1}`}
+                    actionLabel={`첨부 사진 ${index + 1}을 대표 사진으로 정하기`}
                     thumbnail={!prepared.some((item) => item.id === photo.id)}
                     onClick={
                       index
@@ -324,8 +361,15 @@ export function RecordEditor({
               value={search}
               placeholder={selected ? '다른 역으로 바꾸기' : '역 이름 검색'}
               onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                // Enter는 첫 검색 결과를 고른다. 한글 조합 중 Enter는 글자 확정이라 건너뛴다.
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing || !results[0]) return
+                update({ stationCode: results[0].code })
+                setSearch('')
+              }}
               disabled={busy}
               autoComplete="off"
+              enterKeyHint="search"
             />
             {search && (
               <ul className="local-results">

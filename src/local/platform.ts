@@ -14,6 +14,11 @@ export async function exportBackup(blob: Blob, fileName: string): Promise<void> 
       import('@capacitor/filesystem'),
       import('@capacitor/share')
     ])
+    // 받는 앱(메일 등)이 공유가 끝난 뒤에 파일을 읽을 수도 있어 바로 지우지 않고, 다음 백업 때 이전
+    // 사본을 지운다. 수백 MB가 될 수 있는 사본이 캐시에 쌓이지 않게 한다.
+    await Filesystem.rmdir({ directory: Directory.Cache, path: 'backups', recursive: true }).catch(
+      () => undefined
+    )
     const path = 'backups/' + crypto.randomUUID() + '-' + fileName
     await Filesystem.writeFile({ directory: Directory.Cache, path, data: '', recursive: true })
     for (let offset = 0; offset < blob.size; offset += 512 * 1024) {
@@ -26,11 +31,18 @@ export async function exportBackup(blob: Blob, fileName: string): Promise<void> 
       await Filesystem.appendFile({ directory: Directory.Cache, path, data })
     }
     const file = await Filesystem.getUri({ directory: Directory.Cache, path })
-    await Share.share({
-      title: '동네 발자취 백업',
-      files: [file.uri],
-      dialogTitle: '백업 파일을 기기 밖에 보관해주세요'
-    })
+    try {
+      await Share.share({
+        title: '동네 발자취 백업',
+        files: [file.uri],
+        dialogTitle: '백업 파일을 기기 밖에 보관해주세요'
+      })
+    } catch (error) {
+      // 공유 시트를 닫으면 플러그인이 영문 "Share canceled"로 거절한다. 사용자가 고른 동작이라 우리 말로 바꾼다.
+      if (error instanceof Error && /cancel/i.test(error.message))
+        throw new Error('백업 파일을 보관하지 않고 닫았어요. 다시 만들어 저장할 곳을 골라 주세요.')
+      throw error
+    }
     return
   }
   const url = URL.createObjectURL(blob),

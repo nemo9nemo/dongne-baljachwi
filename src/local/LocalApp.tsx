@@ -334,6 +334,18 @@ function DeviceApp({ state }: { state: LocalState }) {
           </p>,
           document.body
         )}
+      {/* 같은 이유로, 상세·수정 층 위에서 난 오류(삭제 실패 등)는 본문 알림이 층에 가려 보이지 않는다. */}
+      {error &&
+        layers.length > 0 &&
+        createPortal(
+          <p role="alert" className="local-toast local-toast-error">
+            {error}
+            <button type="button" aria-label="알림 닫기" onClick={() => setError('')}>
+              ×
+            </button>
+          </p>,
+          document.body
+        )}
     </AppShell>
   )
 }

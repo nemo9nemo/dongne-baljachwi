@@ -1295,3 +1295,52 @@
   border: 0;
   background: var(--color-bg);
 }
+
+/* 복원 파일 고르기: 숨긴 파일 입력 대신 보이는 우리 말 버튼. 포커스 표시는 숨긴 입력이 받으므로 틀에 옮긴다. */
+.local-file-pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--space-12);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-field);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.local-file-pick:focus-within {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.local-file-pick-button {
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-weight: 700;
+}
+.local-file-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 오류 알림은 닫기 버튼을 눌러야 하므로 성공 알림과 달리 누를 수 있게 둔다. */
+.local-toast-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: auto;
+}
+.local-toast-error button {
+  min-width: var(--space-8);
+  min-height: var(--space-8);
+  background: none;
+  border: 0;
+  color: inherit;
+  font-size: var(--font-size-md);
+}
