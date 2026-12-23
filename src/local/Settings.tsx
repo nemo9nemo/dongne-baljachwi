@@ -21,7 +21,7 @@ type Props = {
   connection?: DeviceShare
   busy: boolean
   error: string
-  perform: (action: () => Promise<void>, success?: string) => Promise<void>
+  perform: (action: () => Promise<void | string>, success?: string) => Promise<void>
   /** 기록 탭의 백업 알림에서 '지금 백업'을 누를 때마다 1씩 오른다. 오르면 백업 창을 연다. */
   backupRequest: number
 }
@@ -553,17 +553,24 @@ export function Settings({ state, map, status, connection, busy, error, perform,
                 />
               </span>
             </label>
-            <p className="local-muted">기존 맵을 덮어쓰지 않고 새 개인 맵으로 추가해요.</p>
+            <p className="local-muted">
+              같은 맵의 백업은 그 맵에 합치고, 이미 있는 기록은 덮어쓰지 않아요. 나눠 만든 백업도 차례로
+              복원하면 한 맵으로 모여요.
+            </p>
             <Button
               type="button"
               disabled={busy || password.length < 8 || !restoreFile}
               onClick={() =>
                 void perform(async () => {
-                  await restoreBackup(restoreFile!, password)
+                  const { added, skipped } = await restoreBackup(restoreFile!, password)
                   setBackupDialog(false)
                   setPassword('')
                   setRestoreFile(null)
-                }, '백업의 기록과 사진을 새 개인 맵으로 복원했어요.')
+                  return (
+                    `기록 ${added}개를 복원했어요.` +
+                    (skipped ? ` 이미 있는 기록 ${skipped}개는 그대로 두었어요.` : '')
+                  )
+                })
               }
             >
               백업에서 복원

@@ -45,6 +45,7 @@ async function database(): Promise<SQLiteDBConnection> {
     const columns = await db.query('PRAGMA table_info(device_photos);')
     if (!columns.values?.some((column: { name: string }) => column.name === 'thumbnail'))
       await db.execute('ALTER TABLE device_photos ADD COLUMN thumbnail TEXT;', false)
+    await sweepOrphans(db)
     return db
   })().catch((error) => {
     connection = null
@@ -84,6 +85,28 @@ async function base64(blob: Blob): Promise<string> {
 async function remove(path: string): Promise<void> {
   if (/^photos\/[a-f0-9-]{36}\.jpg$/.test(path))
     await Filesystem.deleteFile({ directory: Directory.Library, path }).catch(() => {})
+}
+/*
+ * 저장 도중 앱이 꺼지면 DB에 확정되지 않은 사진 파일이나, 확정 뒤 지우지 못한 옛 파일이 남는다(QA #12).
+ * 연결을 여는 동안에는 어떤 저장도 파일을 쓰기 전이므로(모두 이 연결을 기다림), 이때 DB가 가리키지 않는
+ * 파일만 지워도 쓰는 중인 파일을 건드릴 일이 없다. 실패해도 앱 사용에는 지장이 없어 조용히 넘긴다.
+ */
+async function sweepOrphans(db: SQLiteDBConnection) {
+  try {
+    const rows = await db.query('SELECT path,thumbnail FROM device_photos;'),
+      used = new Set<string>()
+    for (const row of (rows.values ?? []) as { path: string; thumbnail: string | null }[]) {
+      used.add(row.path)
+      if (row.thumbnail) used.add(row.thumbnail)
+    }
+    const listing = await Filesystem.readdir({ directory: Directory.Library, path: 'photos' })
+    for (const file of listing.files) {
+      const path = 'photos/' + file.name
+      if (!used.has(path)) await remove(path)
+    }
+  } catch {
+    // 사진 폴더가 아직 없거나 목록을 못 읽으면 다음 실행 때 다시 정리한다.
+  }
 }
 /** 사진을 새 경로에 먼저 쓴 뒤 DB 참조를 확정한다. 롤백하면 새 파일만 정리한다. */
 export function nativeMutate(

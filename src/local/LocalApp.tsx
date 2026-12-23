@@ -57,6 +57,9 @@ function DeviceApp({ state }: { state: LocalState }) {
     const pop = (event: PopStateEvent) => {
       const target = layerDepth(event.state),
         current = layersRef.current
+      // 브라우저 '앞으로'로 이미 닫은 층의 기록에 돌아오면 층은 다시 열지 않는다. 그 기록의 깊이를
+      // 지금 층 수로 고쳐 두지 않으면 다음 층을 닫을 때 깊이가 하나씩 어긋나 닫히지 않는다(QA #12).
+      if (current.length < target) history.replaceState({ dbjLayers: current.length }, '')
       if (current.length <= target) return
       if (current.at(-1)?.kind === 'editor' && editorDirty.current && target === current.length - 1) {
         // 쓰던 내용이 있으면 뒤로가기를 되돌리고 편집 화면에 나갈지 묻게 한다.
@@ -106,14 +109,15 @@ function DeviceApp({ state }: { state: LocalState }) {
     // 맵을 바꾸면 다른 맵의 기록을 띄운 층은 의미가 없다.
     if (layersRef.current.length) closeAll()
   }, [map.id])
-  async function perform(action: () => Promise<void>, success = '') {
+  /** 작업이 문구를 돌려주면 결과에 따라 달라지는 알림(예: 복원한 기록 수)으로 그 문구를 쓴다. */
+  async function perform(action: () => Promise<void | string>, success = '') {
     if (busy) return
     setBusy(true)
     setError('')
     setNotice(null)
     try {
-      await action()
-      if (success) notify(success)
+      const message = (await action()) || success
+      if (message) notify(message)
     } catch (error) {
       setError(errorMessage(error))
     } finally {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { lineGroupsOf, stationByCode, stationLabel } from './catalog'
 import type { LocalRecord } from './model'
@@ -25,7 +25,27 @@ export function RecordDetail({
   const [viewer, setViewer] = useState<string | null>(null),
     [index, setIndex] = useState(0),
     [menu, setMenu] = useState(false),
-    [ask, setAsk] = useState(false)
+    [ask, setAsk] = useState(false),
+    menuRef = useRef<HTMLDivElement>(null)
+  // 메뉴는 바깥을 누르거나 Esc를 누르면 닫혀야 한다(QA #12). Esc는 층까지 닫지 않도록,
+  // 층(Radix)이 듣는 document보다 먼저 받는 window 캡처 단계에서 멈춘다.
+  useEffect(() => {
+    if (!menu) return
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenu(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      setMenu(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    window.addEventListener('keydown', escape, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      window.removeEventListener('keydown', escape, true)
+    }
+  }, [menu])
   const station = stationByCode.get(record.stationCode),
     color = station ? lineGroupsOf(station.lineCodes)[0]?.color : undefined,
     title = record.place || station?.name || '기록',
@@ -43,7 +63,7 @@ export function RecordDetail({
             <Button type="button" className="local-bar-action" onClick={onEdit}>
               수정
             </Button>
-            <div className="local-menu">
+            <div className="local-menu" ref={menuRef}>
               <button
                 type="button"
                 className="local-icon-button"

@@ -185,12 +185,51 @@ export async function readBackup(
   })
   return { maps, photos }
 }
-export async function restoreBackup(file: Blob, password: string): Promise<void> {
+/*
+ * QA #3: 256MB를 넘는 맵은 기간을 나눠 여러 파일로 백업한다. 파일마다 새 맵을 만들면 복원 뒤 한 맵이
+ * 여러 개로 쪼개지고, 같은 파일을 두 번 복원하면 기록이 두 벌 생긴다. 그래서 같은 원본 맵(이 기기의
+ * 원본 맵이나 앞서 복원한 맵)이 있으면 그 맵에 합치고, 이미 있는 기록(원본 기록 ID가 같은 것)은 건너뛴다.
+ * 이미 있는 기록은 이 기기에서 고쳤을 수 있으므로 백업 내용으로 덮어쓰지 않는다.
+ * 받은 공유 맵은 상대의 맵을 비추는 사본이라 합치지 않고 새 맵으로 둔다.
+ */
+export async function restoreBackup(
+  file: Blob,
+  password: string
+): Promise<{ added: number; skipped: number }> {
   const imported = await readBackup(file, password)
+  let added = 0,
+    skipped = 0
   await mutate((state) => {
-    if (state.maps.length + imported.maps.length > 30)
-      throw new Error('맵은 최대 30개까지 보관할 수 있어요.')
-    state.maps.push(...imported.maps)
-    state.selectedMapId = imported.maps[0]!.id
+    added = 0
+    skipped = 0
+    let selected: string | null = null
+    for (const map of imported.maps) {
+      const origin = map.source!.mapId
+      const target = state.maps.find(
+        (item) =>
+          item.share?.role !== 'guest' &&
+          (item.id === origin || (item.source?.kind === 'backup' && item.source.mapId === origin))
+      )
+      if (!target) {
+        state.maps.push(map)
+        added += map.records.length
+        selected ??= map.id
+        continue
+      }
+      const known = new Set(target.records.map((record) => record.originId ?? record.id))
+      const fresh = map.records.filter((record) => !known.has(record.originId ?? record.id))
+      if (target.records.length + fresh.length > 5000)
+        throw new Error('한 맵에는 기록을 5000개까지 보관할 수 있어요.')
+      skipped += map.records.length - fresh.length
+      added += fresh.length
+      if (fresh.length) {
+        target.records.push(...fresh)
+        target.revision++
+      }
+      selected ??= target.id
+    }
+    if (state.maps.length > 30) throw new Error('맵은 최대 30개까지 보관할 수 있어요.')
+    state.selectedMapId = selected!
   }, imported.photos)
+  return { added, skipped }
 }
