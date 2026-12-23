@@ -14,8 +14,19 @@ import { Button } from '../components/ui/button'
 import { RecordRow } from './components'
 import { usePhotoUrl } from './use-photo-url'
 
-// 스펙 15 §3.4: 도식 정돈을 마친 노선. 나머지는 7단계 전까지 한 단계 물러나 보인다.
-const TIDY_PATHS = new Set(['L-S1102', 'L-I1103', 'L-I4106'])
+// 스펙 15 §3.4: 도식 정돈을 마친 노선(1~9호선과 지선, scripts/line-map/tidy.mjs의 TIDY_ROUTES와 같은 목록).
+// 정돈하지 않은 광역·경전철은 한 단계 물러나 보여 정돈된 노선이 먼저 읽히게 한다.
+const TIDY_PATHS = new Set([
+  'L-S1102', 'L-S1121-0', 'L-S1122-0',
+  'L-I1103', 'L-I4106',
+  'L-I1104-0', 'L-I4103-0', 'L-I4104-0',
+  'L-I4101-0', 'L-I4101-1', 'L-I4101-2', 'L-I4102-0', 'L-I1101-0',
+  'L-S1105-0', 'L-S1105-1',
+  'L-S1106-0', 'L-S1106-1',
+  'L-S1107',
+  'L-S1108', 'L-S4108-0',
+  'L-S1109'
+])
 // 첫 사용 카드의 추천 역. 수도권 사용자가 한 번쯤 다녀왔을 법한 큰 환승역·번화가 위주다.
 const SUGGESTED = ['성수', '홍대입구', '강남', '잠실', '여의도']
   .map((name) => searchStations(name).find((station) => station.name === name))

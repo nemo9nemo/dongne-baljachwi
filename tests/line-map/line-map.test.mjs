@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
 import { validateGeometry } from '../../scripts/line-map/validate.mjs'
+import { TIDY_ROUTES } from '../../scripts/line-map/tidy.mjs'
 
 // 순수 UI 계산을 실제 TS 소스로 검사한다. 테스트용 복제 구현은 만들지 않는다.
 async function loadTs(path) {
@@ -72,6 +73,113 @@ test('3호선은 고리를 곧은 세로선으로 관통하고 일산선은 지�
   assert.equal(ilsan.stationCodes.at(-1), code('대화역'))
   assert.ok(at('대화역').x < at('지축').x, '일산선은 지축에서 서쪽으로 뻗어야 함')
 })
+// ── 1~9호선 정돈 회귀 (스펙 15 §3.4) ─────────────────────────────
+const station = name => { const s = doc.stations.find(x => x.stationCode === code(name)); assert.ok(s, name); return s }
+const route = id => { const l = doc.lines.find(x => x.id === id); assert.ok(l, id); return l }
+// 8방향 중 몇 번 방향이 바뀌는지. 0.1 반올림 오차로 생기는 1 미만 조각은 무시한다.
+function turns(points) {
+  let count = 0, prev = null
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i][0] - points[i - 1][0], dy = points[i][1] - points[i - 1][1]
+    if (Math.hypot(dx, dy) < 1) continue
+    const dir = Math.round(Math.atan2(dy, dx) / (Math.PI / 4))
+    if (prev !== null && dir !== prev) count++
+    prev = dir
+  }
+  return count
+}
+// 경로 위 두 역 사이(운행 순서) 폴리라인의 꺾임 수
+function turnsBetween(id, a, b) {
+  const l = route(id), near = s => p => Math.hypot(p[0] - s.x, p[1] - s.y) < .11
+  const i = l.polyline.findIndex(near(station(a))), j = l.polyline.findIndex(near(station(b)))
+  assert.ok(i >= 0 && j >= 0, `${id}: ${a}~${b}`)
+  return turns(l.polyline.slice(Math.min(i, j), Math.max(i, j) + 1))
+}
+const south = (a, b) => assert.ok(station(b).y > station(a).y, `${b}는 ${a}의 남쪽`)
+const east = (a, b) => assert.ok(station(b).x > station(a).x, `${b}는 ${a}의 동쪽`)
+const sameX = (...names) => assert.ok(Math.max(...names.map(n => station(n).x)) - Math.min(...names.map(n => station(n).x)) < .11, `${names.join('·')} 세로 정렬`)
+const sameY = (...names) => assert.ok(Math.max(...names.map(n => station(n).y)) - Math.min(...names.map(n => station(n).y)) < .11, `${names.join('·')} 가로 정렬`)
+
+test('정돈 노선의 꺾임 수가 설계 상한을 넘지 않는다', () => {
+  // 현재 설계의 꺾임 수. 정돈 규칙을 바꿔 늘어나면 의도를 확인하고 이 표를 고친다.
+  const limits = {
+    'L-S1121-0': 2, 'L-S1122-0': 2, 'L-I1103': 5, 'L-I4106': 2,
+    'L-I1104-0': 9, 'L-I4103-0': 5, 'L-I4104-0': 0,
+    'L-I4101-0': 7, 'L-I4101-1': 0, 'L-I4101-2': 0, 'L-I4102-0': 0, 'L-I1101-0': 2,
+    'L-S1105-0': 18, 'L-S1105-1': 3, 'L-S1106-0': 10, 'L-S1106-1': 3,
+    'L-S1107': 12, 'L-S1108': 3, 'L-S4108-0': 0, 'L-S1109': 11,
+  }
+  for (const [id, limit] of Object.entries(limits)) assert.ok(turns(route(id).polyline) <= limit, `${id} 꺾임 ${turns(route(id).polyline)} > ${limit}`)
+})
+test('도심 기준 역의 상대 위치가 실제와 같다', () => {
+  south('시청', '서울'); east('서울', '시청'); east('홍대입구', '시청'); east('시청', '청량리'); sameY('종각', '청량리')
+  south('서울', '용산역'); south('용산역', '노량진'); east('여의도', '서울'); south('서울', '여의도'); south('홍대입구', '여의도')
+  east('교대', '강남'); east('강남', '잠실'); south('을지로3가', '교대'); south('교대', '양재'); east('신도림', '여의도')
+})
+test('4호선: 서울역~충무로 수평, 사당까지 남하, 성신여대입구~창동 한 사선, 금정에서 1호선과 교차', () => {
+  sameY('서울', '회현', '명동', '충무로'); east('서울', '충무로')
+  south('서울', '사당'); south('삼각지', '동작'); south('동작', '총신대입구')
+  sameX('동대문', '혜화', '한성대입구', '성신여대입구')
+  assert.equal(turnsBetween('L-I1104-0', '성신여대입구', '창동'), 0)
+  east('성신여대입구', '창동'); south('창동', '성신여대입구'); sameY('창동', '노원')
+  // 금정: 4호선은 동(범계)에서 들어와 남서(산본)로, 1호선은 북서(명학)에서 들어와 남동(군포)으로 지난다.
+  east('금정역', '범계역'); south('금정역', '산본역'); east('산본역', '금정역')
+  south('명학역', '금정역'); east('명학역', '금정역'); south('금정역', '군포역'); east('금정역', '군포역')
+  south('사당', '남태령'); east('오이도역', '금정역')
+})
+test('5호선: 여의도는 신길 위, 김포공항·방화는 서쪽 끝, 마천 갈래는 강동에서 오금으로', () => {
+  sameX('신길', '여의도'); south('여의도', '신길')
+  east('김포공항', '까치산'); south('김포공항', '까치산'); south('방화', '김포공항')
+  east('왕십리', '군자'); east('군자', '천호'); east('천호', '강동'); east('강동', '하남검단산')
+  south('강동', '올림픽공원'); south('올림픽공원', '오금'); east('오금', '마천')
+  assert.ok(hasEdge('L-S1105', '강동', '둔촌동') && hasEdge('L-S1105', '오금', '개롱'))
+})
+test('7호선: 군자~노원 한 세로선, 고속터미널~자양 한 사선, 대림 서쪽은 온수를 지나 석남', () => {
+  sameX('군자', '상봉', '태릉입구', '노원')
+  assert.equal(turnsBetween('L-S1107', '군자', '노원'), 0)
+  assert.equal(turnsBetween('L-S1107', '고속터미널', '자양'), 0)
+  east('고속터미널', '건대입구'); south('건대입구', '고속터미널')
+  assert.ok(turnsBetween('L-S1107', '대림', '총신대입구') <= 1)
+  east('석남', '온수'); east('온수', '대림'); south('도봉산', '노원')
+})
+test('1호선: 종로 수평선·경원 세로선, 경부는 남쪽, 경인은 서쪽, 지선은 분기역에서', () => {
+  sameY('종각', '종로3가', '종로5가', '동대문', '동묘앞', '신설동', '제기동', '청량리')
+  sameX('청량리', '석계', '창동', '도봉산', '의정부역', '소요산역')
+  assert.equal(turns(route('L-I4102-0').polyline), 0)
+  sameY('신길', '영등포역', '신도림', '구로역'); east('구로역', '신도림')
+  south('구로역', '가산디지털단지'); south('가산디지털단지', '수원역'); south('수원역', '평택역')
+  east('인천역', '부평'); east('부평', '구로역')
+  south('금천구청역', '광명역'); east('광명역', '금천구청역'); east('병점역', '서동탄역')
+})
+test('6호선: 약수를 지나는 사선, 석계~신내 수평, 응암 순환', () => {
+  assert.equal(turnsBetween('L-S1106-0', '버티고개', '약수'), 0)
+  east('공덕', '효창공원앞'); east('효창공원앞', '삼각지'); east('삼각지', '약수')
+  sameY('석계', '태릉입구', '화랑대', '봉화산', '신내')
+  sameX('동묘앞', '창신', '보문')
+  const ring = route('L-S1106-1')
+  assert.equal(ring.closed, true); assert.equal(ring.stationCodes.length, 6)
+  for (const name of ['불광', '연신내']) assert.ok(ring.stationCodes.includes(code(name)), `${name}은 3호선과 공유`)
+})
+test('8·9호선: 9호선은 동서로 길게, 8호선은 잠실·천호 사선과 가락시장 남쪽 세로', () => {
+  sameY('여의도', '샛강', '노량진'); assert.equal(turnsBetween('L-S1109', '동작', '고속터미널'), 0)
+  east('김포공항', '당산'); east('고속터미널', '종합운동장'); east('종합운동장', '석촌'); east('석촌', '중앙보훈병원')
+  assert.equal(turnsBetween('L-S1108', '잠실', '천호'), 0); east('잠실', '천호'); south('천호', '잠실')
+  sameX('가락시장', '문정', '복정', '모란'); south('가락시장', '모란')
+  sameX('구리', '동구릉', '별내역'); south('별내역', '구리')
+})
+test('2호선 지선: 성수지선은 성수에서 신설동으로 북상, 신정지선은 신도림에서 까치산으로', () => {
+  south('신설동', '성수'); east('성수', '신답')
+  east('까치산', '신도림'); south('까치산', '신정네거리')
+})
+test('역 점끼리 이름표가 포개질 만큼 붙지 않는다', () => {
+  let min = Infinity
+  for (let i = 0; i < doc.stations.length; i++) for (let j = i + 1; j < doc.stations.length; j++) {
+    const a = doc.stations[i], b = doc.stations[j]
+    min = Math.min(min, Math.hypot(a.x - b.x, a.y - b.y))
+  }
+  // build의 겹침 해소 기준(22)에서 0.1 반올림 오차만 허용한다.
+  assert.ok(min >= 21.9, `최소 역 간격 ${min}`)
+})
 test('환승역의 모든 노선 소속을 유지', () => {
   const hongdae = doc.lines.filter(l => l.stationCodes.includes(code('홍대입구'))).map(l => l.lineCode)
   for (const line of ['L-S1102', 'L-I28A1', 'L-I4108']) assert.ok(hongdae.includes(line))
@@ -123,4 +231,19 @@ test('전체 보기 주요 역·선택 역, 상세 보기 일반 역 라벨과 �
     const a = labels[i], b = labels[j], sa = overlap.find(s => s.code === a.code), sb = overlap.find(s => s.code === b.code)
     assert.ok(sa.x + a.x + a.width <= sb.x + b.x || sb.x + b.x + b.width <= sa.x + a.x || sa.y + a.y + 5 <= sb.y + b.y - 13 || sb.y + b.y + 5 <= sa.y + a.y - 13)
   }
+})
+
+test('이미 출시된 역 코드는 노선도 갱신 뒤에도 모두 남아 있음', () => {
+  // 기록은 역 코드로 역을 가리킨다. 코드가 빠지면 그 역 기록 하나 때문에 백업·수정·복원이 막힌다(QA 2026-12-23 #8).
+  // 역을 추가하는 것은 괜찮지만 지우거나 코드를 바꾸면 안 된다. 새 출시 때 이 목록에 새 코드를 더한다.
+  const released = JSON.parse(readFileSync(new URL('./released-station-codes.json', import.meta.url), 'utf8'))
+  const current = new Set(doc.stations.map(s => s.stationCode))
+  assert.deepEqual(released.filter(code => !current.has(code)), [])
+})
+test('지도 화면의 진하게 보일 노선 목록이 정돈 대상 목록과 같음', () => {
+  const source = readFileSync(new URL('../../src/local/MapScreen.tsx', import.meta.url), 'utf8')
+  const block = source.match(/const TIDY_PATHS = new Set\(\[([^\]]*)\]\)/)
+  assert.ok(block, 'MapScreen.tsx에서 TIDY_PATHS를 찾지 못함')
+  const ids = [...block[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort()
+  assert.deepEqual(ids, Object.keys(TIDY_ROUTES).sort())
 })
