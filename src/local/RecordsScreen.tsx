@@ -5,6 +5,7 @@ import { hideMemoriesOn, memoriesHiddenOn } from './revisit'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
 import { Photo, RecordRow } from './components'
+import { formatVisitedOn } from '../lib/format-date'
 
 const fold = (value: string) => value.normalize('NFC').toLocaleLowerCase('ko')
 // 한 번에 그리는 기록 수. 사진 썸네일 디코딩이 많아지면 스크롤이 끊긴다.
@@ -145,7 +146,6 @@ export function RecordsScreen({
 
 // 처음 보여 줄 지난 오늘 항목 수(스펙 18 R-13). 나머지는 같은 자리에서 펼친다.
 const MEMORY_PREVIEW = 3
-const ymd = (date: string) => `${date.slice(0, 4)}년 ${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일`
 
 /**
  * 스펙 18 R-08~R-14: 지난 오늘의 발자취. 해당 기록이 없거나 오늘 숨겼으면 아무것도 그리지 않는다.
@@ -179,7 +179,8 @@ function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRec
         <button
           type="button"
           className="local-text-button"
-          aria-label="지난 오늘의 발자취 오늘은 숨기기"
+          // 보이는 글자 "닫기"로 시작해야 음성 명령("닫기 누르기")으로도 찾을 수 있다(WCAG 2.5.3).
+          aria-label="닫기, 지난 오늘의 발자취 오늘은 숨기기"
           onClick={() => {
             hideMemoriesOn(today)
             setHidden(true)
@@ -191,13 +192,14 @@ function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRec
       <ul>
         {shown.map(({ record, yearsAgo, leapAdjusted }, index) => {
           const station = stationLabel(stationByCode.get(record.stationCode)?.name ?? '역')
-          const when = leapAdjusted ? `${yearsAgo}년 전 2월 29일` : `${yearsAgo}년 전 오늘`
+          const when = leapAdjusted ? `${yearsAgo}년 전 2월 29일` : `${yearsAgo}년 전 오늘`,
+            date = formatVisitedOn(record.date).dateLabel
           return (
             <li key={record.id}>
               <button
                 type="button"
                 ref={index === MEMORY_PREVIEW ? firstExtra : undefined}
-                aria-label={[when, ymd(record.date), station, record.place].filter(Boolean).join(', ')}
+                aria-label={[when, date, station, record.place].filter(Boolean).join(', ')}
                 onClick={() => onOpenRecord(record.id)}
               >
                 {record.photos[0] ? (
@@ -207,7 +209,7 @@ function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRec
                 )}
                 <span className="local-memories-text" aria-hidden="true">
                   <small>
-                    {when} · {ymd(record.date)}
+                    {when} · {date}
                   </small>
                   <b>{station}</b>
                   {record.place && <span>{record.place}</span>}

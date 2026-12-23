@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import ts from 'typescript'
 
 // 스펙 18 §8의 계산 항목을 실제 TS 소스(src/local/progress.ts)로 검사한다. 복제 구현은 만들지 않는다.
-async function loadTs(path) {
+function tsModuleUrl(path) {
   const text = readFileSync(new URL(path, import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } })
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
+  return `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 }
+const progressUrl = tsModuleUrl('../../src/local/progress.ts')
 const { groupStationSets, lineProgress, memoriesOn, localDateKey, decideCelebration, parseCelebrations, emptyCelebrations } =
-  await loadTs('../../src/local/progress.ts')
+  await import(progressUrl)
 
 const doc = JSON.parse(readFileSync(new URL('../../src/data/line-map/metro-seoul.json', import.meta.url), 'utf8'))
 const source = JSON.parse(readFileSync(new URL('../../scripts/line-map/metro-seoul-source.json', import.meta.url), 'utf8'))
@@ -62,6 +64,20 @@ test('AC-15: 오늘은 기기 로컬 날짜(Date의 로컬 필드)로 정한다'
   const at = new Date(2026, 11, 22, 23, 30)
   assert.equal(localDateKey(at), '2026-12-22')
 })
+test('AC-15: 기기 시간대가 UTC−8이면 한국이 12-23이어도 그곳의 12-22와 같은 월·일 기록이 나온다', () => {
+  // 시간대(TZ)는 프로세스 전체 설정이라 다른 테스트에 번지지 않게 자식 프로세스에서 계산한다.
+  const script = `
+    const { localDateKey, memoriesOn } = await import(process.env.PROGRESS_URL)
+    // 한국 2026-12-23 12:00 = 로스앤젤레스 2026-12-22 19:00
+    const today = localDateKey(new Date('2026-12-23T03:00:00Z'))
+    const records = ['2025-12-22', '2025-12-23'].map((date) => ({ date, id: date, createdAt: date }))
+    console.log(JSON.stringify({ today, dates: memoriesOn(records, today).map((m) => m.record.date) }))`
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+    env: { ...process.env, TZ: 'America/Los_Angeles', PROGRESS_URL: progressUrl },
+    encoding: 'utf8'
+  })
+  assert.deepEqual(JSON.parse(output), { today: '2026-12-22', dates: ['2025-12-22'] })
+})
 
 const progress = (visited) => lineProgress(groups, sets, visited)
 test('AC-22·23·24: 첫 기록 축하는 새 저장으로 내 기록이 정확히 1개가 될 때 한 번', () => {
@@ -80,8 +96,12 @@ test('AC-25·29: 새로 완주한 묶음을 한 번만 축하하고, 축하한 �
   assert.deepEqual(done.next.lines, ['line-sillim'])
   assert.equal(decideCelebration({ isNew: true, ownCountAfter: 31, before: progress(all.slice(1)), after: progress(all), primaryLine: 'line-sillim', stored: done.next }).text, null)
 })
-test('AC-26: 날짜·내용만 바꾼 수정은 완주 전후가 같아 축하하지 않는다', () => {
+test('AC-26: 다른 역 기록을 남은 역으로 바꾼 수정은 완주 축하, 날짜·내용만 바꾼 수정은 축하하지 않는다', () => {
   const all = [...sets.get('line-sillim')]
+  // 기록 수는 그대로(수정)이고, 강남 기록이 신림선의 마지막 남은 역으로 옮겨 갔다.
+  const moved = decideCelebration({ isNew: false, ownCountAfter: 30, before: progress([...all.slice(1), code('강남')]), after: progress(all), primaryLine: 'line-sillim', stored: emptyCelebrations() })
+  assert.equal(moved.text, `line-sillim 완주! ${all.length}역을 모두 다녀왔어요`)
+  assert.deepEqual(moved.next, { v: 1, firstRecord: false, lines: ['line-sillim'] })
   assert.equal(decideCelebration({ isNew: false, ownCountAfter: 30, before: progress(all), after: progress(all), primaryLine: 'line-sillim', stored: emptyCelebrations() }).text, null)
 })
 test('AC-27·R-21: 한 저장으로 여러 묶음 완주는 토스트 하나, 3개 이상은 줄여 쓴다', () => {

@@ -223,15 +223,21 @@ export function MapScreen({
             )}
           </div>
           {groupProgress ? (
-            <p
-              className="local-map-count"
-              aria-label={`${groupProgress.total}역 중 ${groupProgress.visited}역, ${groupProgress.name}${groupProgress.complete ? ' 완주' : ''}`}
-            >
-              <strong>{groupProgress.visited}</strong>/{groupProgress.total}역
-              <span>
+            // 스펙 18 §6: 보이는 "12/51역 · 2호선"은 그대로 읽으면 "12 슬래시 51역"이 된다. p(paragraph)는
+            // aria-label로 이름을 붙일 수 없는 역할이라 이름이 무시되거나 두 번 읽히므로, 보이는 부분은
+            // 숨기고 같은 뜻의 문장을 화면 밖 글자로 둔다.
+            <p className="local-map-count">
+              <strong aria-hidden="true">{groupProgress.visited}</strong>
+              <span className="local-map-count-total" aria-hidden="true">
+                /{groupProgress.total}역
+              </span>
+              <span aria-hidden="true">
                 {' '}
                 · {groupProgress.name}
                 {groupProgress.complete ? ' 완주' : ''}
+              </span>
+              <span className="local-sr">
+                {`${groupProgress.total}역 중 ${groupProgress.visited}역, ${groupProgress.name}${groupProgress.complete ? ' 완주' : ''}`}
               </span>
             </p>
           ) : (

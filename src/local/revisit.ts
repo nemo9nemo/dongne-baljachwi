@@ -1,6 +1,6 @@
 import { STORAGE_PREFIX } from '../lib/app-storage'
 import { catalog, lineGroups, lineGroupsOf, stationByCode } from './catalog'
-import type { LocalRecord, LocalState } from './model'
+import { ownRecordCount, type LocalRecord, type LocalState } from './model'
 import {
   decideCelebration,
   groupStationSets,
@@ -52,9 +52,6 @@ function readCelebrations(): Celebrations {
     return parseCelebrations(null)
   }
 }
-
-const ownRecordCount = (state: LocalState) =>
-  state.maps.filter((map) => map.share?.role !== 'guest').reduce((sum, map) => sum + map.records.length, 0)
 
 /**
  * R-16: 편집 화면 저장 성공 직후에만 부른다. 저장 전후 상태를 비교해 축하 문구를 정하고 기록한다.

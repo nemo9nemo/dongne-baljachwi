@@ -191,6 +191,10 @@
   color: var(--color-text-muted);
   white-space: pre;
 }
+/* 스펙 18 §6: 낭독용으로 span에 감쌌을 뿐 "/51역"은 숫자와 같은 본문색이다. */
+.local-map-count .local-map-count-total {
+  color: inherit;
+}
 .local-results {
   position: absolute;
   top: calc(100% + var(--space-1));

@@ -12,6 +12,7 @@ import {
   type LocalMap,
   type LocalPhoto,
   type LocalRecord,
+  type LocalState,
   type StoredPhoto
 } from './model'
 import { getState, mutate } from './storage'
@@ -105,7 +106,8 @@ export function RecordEditor({
   leaveRequest: number
   onDirtyChange: (dirty: boolean) => void
   onClose: () => void
-  onSaved: (id: string) => void
+  /** 저장 성공 뒤 한 번. `before`는 이 저장을 반영하기 직전의 전체 상태다(스펙 18 R-19 축하 판단용). */
+  onSaved: (id: string, before: LocalState) => void
   onDelete: (record: LocalRecord) => void
 }) {
   const initial = useMemo<Draft>(
@@ -232,6 +234,9 @@ export function RecordEditor({
         author: record?.author ?? getState().name,
         ...(record?.originId ? { originId: record.originId } : {})
       })
+      // 스펙 18 R-19: 저장 전후 완주를 비교하려면 저장 직전 상태가 필요하다. mutate는 저장소에서 새로
+      // 읽은 객체를 바꾸고 캐시를 교체하므로, 지금 캐시 객체는 저장 뒤에도 저장 전 모습 그대로 남는다.
+      const before = getState()
       await mutate((state) => {
         const target = state.maps.find((item) => item.id === map.id)
         if (!target || isReadOnly(target)) throw new Error('현재 맵에는 기록을 수정할 수 없어요.')
@@ -245,7 +250,7 @@ export function RecordEditor({
       }, prepared)
       setTagInput('')
       onDirtyChange(false)
-      onSaved(id)
+      onSaved(id, before)
     } catch (error) {
       setError(errorMessage(error))
     } finally {
