@@ -52,6 +52,8 @@ export const TIDY_ROUTES = {
   'L-S1107': 54,
   'L-S1108': 22, 'L-S4108-0': 3, // 8호선·별내선
   'L-S1109': 38,
+  // 외곽 노선(12-23): 인천 1·2호선, 수인분당선 인천~수원, 서해선, 김포골드라인, 에버라인, 경춘선
+  'L-S2801': 33, 'L-S2802': 27, 'L-S28M1': 6, 'L-I28K1-0': 27, 'L-I41WS': 21, 'L-L41G1': 10, 'L-L41E1': 15, 'L-I41K2': 20,
 }
 
 /**
@@ -144,6 +146,30 @@ export function tidyLayout(stations, codesOf, nameOf, routes) {
     })
     if (sign < 0) found.reverse()
     for (const f of found) addCorner(routeId, f.before, f.p)
+  }
+
+  /**
+   * 다른 노선이 이미 정돈한 같은 선로를 함께 쓰는 구간(예: 서해선 일산~대곡은 경의선 위). 역은 모두 놓여 있어야 하고,
+   * 역 사이 꺾임은 미리 addCorner로 같은 점을 넣어 둔다. 좌표를 새로 정하지 않고 구간을 정돈된 것으로 표시만 한다.
+   * @param {string} routeId @param {string} from @param {string} to
+   */
+  function trace(routeId, from, to) {
+    const codes = codesOf(routeId)
+    const i = codes.indexOf(code(from)), j = codes.indexOf(code(to))
+    if (i < 0 || j < 0 || i === j) throw new Error(`${routeId}에 ${from}~${to} 구간이 없습니다.`)
+    const sign = Math.sign(j - i)
+    for (let k = i; k !== j; k += sign) {
+      const a = nth(codes, k), b = nth(codes, k + sign)
+      const p = pos.get(a), q = pos.get(b)
+      if (!p || !q) throw new Error(`${routeId} ${from}~${to}에 아직 배치하지 않은 역이 있습니다.`)
+      const before = sign > 0 ? a : b, bends = corners.get(routeId)?.get(before) ?? []
+      const legs = sign > 0 ? [p, ...bends, q] : [q, ...bends, p]
+      for (let m = 1; m < legs.length; m++) {
+        const dx = Math.abs(nth(legs, m)[0] - nth(legs, m - 1)[0]), dy = Math.abs(nth(legs, m)[1] - nth(legs, m - 1)[1])
+        if (dx > .01 && dy > .01 && Math.abs(dx - dy) > .01) throw new Error(`${routeId} ${nameOf(a)}~${nameOf(b)}가 8방향이 아닙니다.`)
+      }
+      covered.add(`${routeId}|${before}|${sign > 0 ? b : a}`)
+    }
   }
 
   /* ── 2호선: 팔각 고리 ─────────────────────────────── */
@@ -539,6 +565,109 @@ export function tidyLayout(stations, codesOf, nameOf, routes) {
   run('L-L11UI', '성신여대입구', '북한산우이')
   // 우이신설선 신설동~보문은 기본 연결(사선 먼저)이면 6호선 창신을 지나 6호선과 겹친다. 세로 먼저 올린다.
   run('L-L11UI', '신설동', '보문', [sinseol[0], at('보문')[1] + (sinseol[0] - at('보문')[0])])
+
+  /* ── 외곽 노선 ───────────────────────────────────── */
+  // 인천·김포·고양·남양주·용인은 원본 좌표가 촘촘해 보간에 맡기면 역이 뭉치고 선이 지그재그가 된다.
+  // 이미 정돈된 접점(김포공항·부평·주안·석남·인천역·오이도·초지·대곡·망우·신내·별내·덕소·기흥)에서 뻗는다.
+  const outer = 40
+  // 김포공항의 8방향은 이미 거의 찼다: 북·남 5호선, 동 9호선, 서 9호선(개화), 북동 서해선·공항철도.
+  // 남은 방향에 공항철도(남서 뒤 서쪽), 김포골드라인(북서), 서해선 남쪽(남동)을 나눠 준다.
+  const AR = 'L-I28A1', bupyeongGu = at('부평구청')
+  place('계양', [bupyeongGu[0], gimpo[1] + 20])
+  run(AR, '김포공항', '계양', [gimpo[0] - 20, gimpo[1] + 20])
+  // 인천 1호선: 부평에서 북서 사선으로 부평구청(7호선)까지, 북쪽 세로로 계양을 지나 검단, 남쪽 세로로 인천시청·원인재, 남서로 송도.
+  const I1 = 'L-S2801', bupyeong = at('부평')
+  run(I1, '부평', '부평구청')
+  run(I1, '부평구청', '계양')
+  place('검단호수공원', [bupyeongGu[0], at('계양')[1] - 3 * outer])
+  run(I1, '계양', '검단호수공원')
+  place('인천시청', [bupyeong[0], bupyeong[1] + 4 * west])
+  run(I1, '부평', '인천시청')
+  place('원인재', [bupyeong[0], at('인천시청')[1] + 6 * west])
+  run(I1, '인천시청', '원인재')
+  const wonin = at('원인재'), songdo = /** @type {Point} */ ([wonin[0] - 4 * west * S2, wonin[1] + 4 * west * S2])
+  place('송도달빛축제공원', [songdo[0], songdo[1] + 5 * west])
+  run(I1, '원인재', '송도달빛축제공원', songdo)
+  // 인천 2호선: 주안을 지나는 세로선. 북쪽은 석남(7호선)·검암(공항철도)을 지나 검단에서 서쪽으로,
+  // 남쪽은 인천시청(1호선)에서 남동으로 운연.
+  const I2 = 'L-S2802', juan = at('주안'), seoknam = at('석남')
+  run(I2, '주안', '석남', [juan[0], seoknam[1] + (juan[0] - seoknam[0])])
+  place('검암', [seoknam[0], at('계양')[1]])
+  run(I2, '석남', '검암')
+  run(AR, '계양', '검암')
+  place('완정', [seoknam[0], at('검암')[1] - 2 * outer])
+  run(I2, '검암', '완정')
+  // 검단 쪽 역명이 길어 서쪽 갈래는 간격을 넓힌다.
+  place('검단오류', [seoknam[0] - 4 * 50, at('완정')[1]])
+  run(I2, '완정', '검단오류')
+  const cityHall = at('인천시청')
+  run(I2, '주안', '인천시청', [juan[0], cityHall[1]])
+  // 인천시청에서 바로 꺾으면 1호선 예술회관과 첫 역끼리 붙으므로 동쪽 두 칸을 간 뒤 남쪽으로 내려간다.
+  const unyeonBend = /** @type {Point} */ ([cityHall[0] + 2 * west, cityHall[1]])
+  place('운연', [unyeonBend[0], unyeonBend[1] + 4 * west])
+  run(I2, '인천시청', '운연', unyeonBend)
+  // 공항철도 서쪽: 검암에서 서쪽 수평 뒤 남서 사선으로 인천공항. 청라국제도시처럼 긴 역명이 있어 수평 구간을 넓힌다.
+  const geomam = at('검암')
+  place('인천공항2터미널', [geomam[0] - 2 * 70 - 4 * 50 * S2, geomam[1] + 4 * 50 * S2])
+  run(AR, '검암', '인천공항2터미널', [geomam[0] - 2 * 70, geomam[1]])
+  // 자기부상철도: 인천공항1터미널 북서(공항철도 사선과 직각 방향)에서 서쪽 수평으로 용유.
+  const terminal1 = at('인천공항1터미널')
+  place('인천국제공항역', [terminal1[0] - 45, terminal1[1] - 45])
+  place('용유역', [at('인천국제공항역')[0] - 5 * 45, at('인천국제공항역')[1]])
+  run('L-S28M1', '인천국제공항역', '용유역')
+  // 수인분당선 인천 구간: 인천역에서 남쪽·남동·동쪽으로 원인재(인천 1호선), 남쪽 세로 뒤 4호선 사선을 이어 오이도.
+  const SI = 'L-I28K1-0', incheon = at('인천역'), oido = at('오이도역')
+  const siDiag = wonin[0] - incheon[0] - 100
+  run(SI, '인천역', '원인재', [incheon[0], wonin[1] - siDiag], [incheon[0] + siDiag, wonin[1]])
+  run(SI, '원인재', '오이도역', [wonin[0], oido[1] - (oido[0] - wonin[0])])
+  trace(SI, '오이도역', '한대앞역')
+  // 한대앞부터는 4호선이 동쪽으로 계속 가므로 남동 사선으로 내려가 수원(동쪽은 분당 구간이 쓰므로 서쪽에서 들어간다).
+  const handae = at('한대앞역'), suwonSt = at('수원역')
+  run(SI, '한대앞역', '수원역', [handae[0] + (suwonSt[1] - handae[1]), suwonSt[1]])
+  // 서해선 남쪽: 김포공항에서 남동 뒤 세로로 부천종합운동장(7호선), 소사(경인선), 세로로 내려가 초지(4호선), 원시.
+  const WS = 'L-I41WS', bucheon = at('부천종합운동장'), sosa = at('소사역'), choji = at('초지역')
+  // 5호선이 김포공항에서 남쪽으로 내려와 동쪽으로 꺾이므로, 그 수평선을 우장산·화곡 한가운데에서 가로지르게 세로 위치를 정한다.
+  const wsX = (at('우장산')[0] + at('화곡')[0]) / 2
+  run(WS, '김포공항', '부천종합운동장', [wsX, gimpo[1] + (wsX - gimpo[0])], [wsX, bucheon[1] - (wsX - bucheon[0])])
+  run(WS, '부천종합운동장', '소사역', [bucheon[0], sosa[1] - (bucheon[0] - sosa[0])])
+  run(WS, '소사역', '초지역', [sosa[0], choji[1] - (choji[0] - sosa[0])])
+  place('원시역', [choji[0], choji[1] + 2 * outer])
+  run(WS, '초지역', '원시역')
+  // 김포골드라인: 김포공항에서 북서 사선, 북쪽 세로, 서쪽 수평으로 양촌. 5호선 개화산·9호선 개화와 붙지 않게 첫 사선을 길게.
+  const goldA = /** @type {Point} */ ([gimpo[0] - 2 * 50 * S2, gimpo[1] - 2 * 50 * S2])
+  const goldB = /** @type {Point} */ ([goldA[0], goldA[1] - 3 * outer])
+  place('양촌역', [goldB[0] - 4 * outer, goldB[1]])
+  run('L-L41G1', '김포공항', '양촌역', goldA, goldB)
+  // 경의중앙선 북서: 대곡에서 북쪽 한 칸 뒤 일산선과 나란한 북서 사선으로 탄현, 북쪽 세로로 임진강. 서해선은 일산까지 같은 선로.
+  const GJ = 'L-I4108-0', daegokSt = at('대곡역')
+  // 북쪽으로 두 칸 올라간 뒤 꺾어야 일산선 마두와 사선 사이가 이름표 하나만큼 벌어진다.
+  const gjBend = /** @type {Point} */ ([daegokSt[0], daegokSt[1] - 2 * outer])
+  place('탄현역', [gjBend[0] - 120, gjBend[1] - 120])
+  place('임진강역', [at('탄현역')[0], at('탄현역')[1] - 9 * 36])
+  run(GJ, '대곡역', '탄현역', gjBend); run(GJ, '탄현역', '임진강역')
+  // 서해선 일산~대곡은 경의선과 같은 선로라 같은 꺾임을 써야 한다(사이 역은 이미 놓였다).
+  addCorner(WS, code('백마역'), gjBend)
+  trace(WS, '일산역', '대곡역')
+  // 경의중앙선 동쪽: 덕소에서 동쪽 수평, 남동 사선, 동쪽 수평으로 지평.
+  const deokso = at('덕소역')
+  place('양수역', [deokso[0] + 4 * 60, deokso[1]])
+  place('오빈역', [at('양수역')[0] + 4 * 60 * S2, at('양수역')[1] + 4 * 60 * S2])
+  place('지평역', [at('오빈역')[0] + 4 * 60, at('오빈역')[1]])
+  run(GJ, '덕소역', '양수역'); run(GJ, '양수역', '오빈역'); run(GJ, '오빈역', '지평역')
+  // 경춘선: 망우에서 북쪽 뒤 북동으로 신내(6호선), 북동 사선으로 별내(별내선), 동쪽 수평·북동 사선·동쪽 수평 뒤 북쪽으로 춘천.
+  const GC = 'L-I41K2', mangu = at('망우역'), sinnae = at('신내'), byeollae = at('별내역')
+  run(GC, '망우역', '신내', [mangu[0], sinnae[1] + (sinnae[0] - mangu[0])])
+  run(GC, '신내', '별내역', [byeollae[0], sinnae[1] - (byeollae[0] - sinnae[0])])
+  place('마석역', [byeollae[0] + 6 * 60, byeollae[1]])
+  place('가평역', [at('마석역')[0] + 4 * 60 * S2, at('마석역')[1] - 4 * 60 * S2])
+  place('김유정역', [at('가평역')[0] + 4 * 60, at('가평역')[1]])
+  place('춘천역', [at('김유정역')[0], at('김유정역')[1] - 2 * outer])
+  run(GC, '별내역', '마석역'); run(GC, '마석역', '가평역'); run(GC, '가평역', '김유정역'); run(GC, '김유정역', '춘천역')
+  // 에버라인: 기흥(수인분당선이 서쪽에서 들어와 북쪽으로 나감)에서 동쪽 수평, 남동 사선, 동쪽 수평.
+  const giheungSt = at('기흥'), everA = /** @type {Point} */ ([giheungSt[0] + 8 * 44, giheungSt[1]])
+  const everB = /** @type {Point} */ ([everA[0] + 3 * 44 * S2, everA[1] + 3 * 44 * S2])
+  place('전대·에버랜드', [everB[0] + 3 * 44, everB[1]])
+  run('L-L41E1', '기흥', '전대·에버랜드', everA, everB)
 
   /* ── 누락 검사 ───────────────────────────────────── */
   for (const id of Object.keys(TIDY_ROUTES)) {

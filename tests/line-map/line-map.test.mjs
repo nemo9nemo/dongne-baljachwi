@@ -171,6 +171,15 @@ test('2호선 지선: 성수지선은 성수에서 신설동으로 북상, 신�
   south('신설동', '성수'); east('성수', '신답')
   east('까치산', '신도림'); south('까치산', '신정네거리')
 })
+test('외곽 노선: 인천 1·2호선 세로축, 서해선·김포골드라인은 김포공항에서, 에버라인·경춘선은 접점에서 곧게', () => {
+  sameX('부평', '인천시청', '원인재'); sameX('석남', '검암', '완정'); sameX('계양', '부평구청', '검단호수공원')
+  sameY('계양', '검암'); south('석남', '주안'); south('주안', '인천시청')
+  south('김포공항', '부천종합운동장'); south('소사역', '초지역'); east('양촌역', '김포공항'); south('양촌역', '김포공항')
+  sameY('기흥', '강남대'); east('기흥', '전대·에버랜드'); sameY('별내역', '마석역'); east('별내역', '춘천역')
+  // 수인분당선 인천 구간은 인천역~원인재~오이도~수원을, 서해선은 일산~대곡~김포공항~원시를 잇느라 꺾임이 많다.
+  const limits = { 'L-S2801': 6, 'L-S2802': 6, 'L-S28M1': 0, 'L-I28K1-0': 7, 'L-I41WS': 10, 'L-L41G1': 2, 'L-L41E1': 2, 'L-I41K2': 6 }
+  for (const [id, limit] of Object.entries(limits)) assert.ok(turns(route(id).polyline) <= limit, `${id} 꺾임 ${turns(route(id).polyline)} > ${limit}`)
+})
 test('역 점끼리 이름표가 포개질 만큼 붙지 않는다', () => {
   let min = Infinity
   for (let i = 0; i < doc.stations.length; i++) for (let j = i + 1; j < doc.stations.length; j++) {
