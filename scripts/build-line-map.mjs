@@ -143,15 +143,15 @@ const left = Math.min(...stations.map(s => s.x)) - 100
 const top = Math.min(...stations.map(s => s.y)) - 100
 for (const s of stations) { s.x = Math.round((s.x - left) * 10) / 10; s.y = Math.round((s.y - top) * 10) / 10 }
 
-// 도식 정돈: 2·3호선(+일산선)을 수평·수직·45°로 다시 놓고 나머지 역은 그 이동량을 따른다(scripts/line-map/tidy.mjs).
-// 정돈된 좌표는 최소 여백을 다시 맞추고 반올림해야 하며, 2호선 꺾임점도 같은 평행이동을 받아야 역 위에 놓인다.
+// 도식 정돈: 1~9호선(지선·직결 연장 포함)을 수평·수직·45°로 다시 놓고 나머지 역은 그 이동량을 따른다(scripts/line-map/tidy.mjs).
+// 정돈된 좌표는 최소 여백을 다시 맞추고 반올림해야 하며, 경로별 꺾임점도 같은 평행이동을 받아야 역 위에 놓인다.
 /** @param {string} id @returns {string[]} */
 const routeCodes = id => {
   const r = routes.find(x => x.id === id)
   if (!r) throw new Error(`Unknown route ${id}`)
   return r.names.map(n => { const code = byName.get(n); if (!code) throw new Error(`Unknown station ${n} in ${id}`); return code })
 }
-const tidy = tidyLayout(stations, routeCodes, code => station(code).name)
+const tidy = tidyLayout(stations, routeCodes, code => station(code).name, routes.map(r => ({ id: r.id, closed: Boolean(r.closed) })))
 for (const s of stations) { const at = tidy.positions.get(s.stationCode); if (!at) throw new Error(`정돈 좌표 없음: ${s.stationCode}`); [s.x, s.y] = at }
 const tidyLeft = Math.min(...stations.map(s => s.x)) - 100
 const tidyTop = Math.min(...stations.map(s => s.y)) - 100
@@ -170,7 +170,9 @@ function connect(a, b) {
   const diagonal = Math.min(Math.abs(dx), Math.abs(dy))
   /** @type {import('./line-map/types.js').Point} */
   const bend = [a[0] + Math.sign(dx) * diagonal, a[1] + Math.sign(dy) * diagonal]
-  return diagonal < .1 || Math.abs(Math.abs(dx) - Math.abs(dy)) < .1 ? [b] : [bend, b]
+  // 좌표를 0.1 단위로 반올림하므로 45° 구간도 축 차이가 0.1(부동소수 오차 포함)까지 날 수 있다. 그 정도는 꺾지 않는다(검증 허용치 0.11).
+  const snap = .1 + 1e-6
+  return diagonal < snap || Math.abs(Math.abs(dx) - Math.abs(dy)) < snap ? [b] : [bend, b]
 }
 const paths = routes.map(r => {
   const stationCodes = r.names.map(name => {
@@ -193,8 +195,8 @@ for (const item of stations) {
 }
 const doc = {
   schemaVersion: 2,
-  revision: '2026-12-22',
-  source: { type: 'authored-geometry', description: '기존 자체 도식의 도심 확대·분기 교정에 2·3호선 정돈을 더함. 공식 노선도 이미지는 포함하지 않음.', topologyReference: 'https://data.seoul.go.kr/dataList/OA-22535/F/1/datasetView.do', topologyReferenceDate: '2025-09-29' },
+  revision: '2026-12-23',
+  source: { type: 'authored-geometry', description: '기존 자체 도식의 도심 확대·분기 교정에 수도권 1~9호선 정돈을 더함. 공식 노선도 이미지는 포함하지 않음.', topologyReference: 'https://data.seoul.go.kr/dataList/OA-22535/F/1/datasetView.do', topologyReferenceDate: '2025-09-29' },
   viewBox: { width: Math.ceil(Math.max(...stations.map(s => s.x)) + 120), height: Math.ceil(Math.max(...stations.map(s => s.y)) + 100) },
   lines: paths,
   stations,
