@@ -337,27 +337,30 @@ export function Settings({ state, map, status, connection, busy, error, perform,
               : '기록과 사진은 이 브라우저의 저장소에 보관해요. 브라우저 데이터 삭제·앱 삭제·기기 분실 시 없어질 수 있어요.'}{' '}
             백업 파일로 다른 기기에 복원할 수 있어요.
           </p>
-          <div className="local-me-row">
-            <span>
-              영구 저장 허용{' '}
-              <strong>
-                {persisted === null ? '확인 중' : persisted ? '허용됨' : '아직 허용되지 않음'}
-              </strong>
-            </span>
-            <Button
-              type="button"
-              disabled={busy || persisted === true}
-              onClick={() =>
-                void perform(async () => {
-                  setPersisted(await requestPersistence())
-                })
-              }
-            >
-              기기 저장 보호 요청
-            </Button>
-          </div>
+          {/* 앱은 SQLite·앱 전용 파일에 저장해 브라우저 저장소 정리 대상이 아니므로 보호 요청은 웹에서만 의미가 있다. */}
+          {!isNativeDevice && (
+            <div className="local-me-row">
+              <span>
+                영구 저장 허용{' '}
+                <strong>
+                  {persisted === null ? '확인 중' : persisted ? '허용됨' : '아직 허용되지 않음'}
+                </strong>
+              </span>
+              <Button
+                type="button"
+                disabled={busy || persisted === true}
+                onClick={() =>
+                  void perform(async () => {
+                    setPersisted(await requestPersistence())
+                  })
+                }
+              >
+                기기 저장 보호 요청
+              </Button>
+            </div>
+          )}
           <p className="local-muted">
-            허용되어도 앱을 지우거나 저장 데이터를 지우면 기록이 삭제돼요. 휴대폰을 바꿀 때는
+            {isNativeDevice ? '' : '허용되어도 '}앱을 지우거나 저장 데이터를 지우면 기록이 삭제돼요. 휴대폰을 바꿀 때는
             암호화 백업 파일로 옮겨 주세요.{sharingEnabled && ' 공유는 승인한 맵만 전송해요.'}
           </p>
         </div>

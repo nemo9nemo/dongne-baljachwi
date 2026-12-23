@@ -501,7 +501,7 @@ export function RecordEditor({
       </form>
       {ask === 'leave' && (
         <ConfirmDialog
-          title="수정한 내용이 사라져요"
+          title={record ? '수정한 내용이 사라져요' : '쓰던 내용이 사라져요'}
           body="저장하지 않고 나갈까요?"
           confirmLabel="나가기"
           cancelLabel="계속 쓰기"
