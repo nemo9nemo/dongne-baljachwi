@@ -180,6 +180,14 @@ test('외곽 노선: 인천 1·2호선 세로축, 서해선·김포골드라인�
   const limits = { 'L-S2801': 6, 'L-S2802': 6, 'L-S28M1': 0, 'L-I28K1-0': 7, 'L-I41WS': 10, 'L-L41G1': 2, 'L-L41E1': 2, 'L-I41K2': 6 }
   for (const [id, limit] of Object.entries(limits)) assert.ok(turns(route(id).polyline) <= limit, `${id} 꺾임 ${turns(route(id).polyline)} > ${limit}`)
 })
+test('남은 노선: 판교는 이매 서쪽 수평선, 신분당 판교~정자 한 사선, 신림선 세로축, 경의중앙선 옥수 수평 통과', () => {
+  sameY('판교', '성남역', '이매역', '경기광주역'); east('판교', '이매역')
+  const pg = station('판교'), jj = station('정자')
+  assert.ok(Math.abs((jj.x - pg.x) - (jj.y - pg.y)) < .11, '판교~정자 남동 45°')
+  sameX('보라매', '보라매공원', '당곡'); sameX('신림', '서원', '관악산'); south('보라매', '신림')
+  sameY('옥수', '한남역', '서빙고역'); east('용산역', '옥수'); south('왕십리', '옥수')
+  for (const [id, limit] of Object.entries({ 'L-L11SL': 6, 'L-I41K5': 6 })) assert.ok(turns(route(id).polyline) <= limit, `${id} 꺾임 ${turns(route(id).polyline)} > ${limit}`)
+})
 test('역 점끼리 이름표가 포개질 만큼 붙지 않는다', () => {
   let min = Infinity
   for (let i = 0; i < doc.stations.length; i++) for (let j = i + 1; j < doc.stations.length; j++) {

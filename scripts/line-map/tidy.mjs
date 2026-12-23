@@ -54,6 +54,8 @@ export const TIDY_ROUTES = {
   'L-S1109': 38,
   // 외곽 노선(12-23): 인천 1·2호선, 수인분당선 인천~수원, 서해선, 김포골드라인, 에버라인, 경춘선
   'L-S2801': 33, 'L-S2802': 27, 'L-S28M1': 6, 'L-I28K1-0': 27, 'L-I41WS': 21, 'L-L41G1': 10, 'L-L41E1': 15, 'L-I41K2': 20,
+  // 남은 경전철·광역 노선(12-23): 신림선, 경강선
+  'L-L11SL': 11, 'L-I41K5': 12,
 }
 
 /**
@@ -668,6 +670,51 @@ export function tidyLayout(stations, codesOf, nameOf, routes) {
   const everB = /** @type {Point} */ ([everA[0] + 3 * 44 * S2, everA[1] + 3 * 44 * S2])
   place('전대·에버랜드', [everB[0] + 3 * 44, everB[1]])
   run('L-L41E1', '기흥', '전대·에버랜드', everA, everB)
+
+  /* ── 남은 노선: 신분당 남부, 경강선, 신림선, 경의중앙선 도심 ───────── */
+  // 판교는 이매(수인분당선 세로축) 서쪽 수평선 위, 정자에서 정확히 북서 45°가 되는 곳에 둔다.
+  // 그러면 경강선은 판교~이매를 수평으로 지나고, 신분당선은 판교~정자를 한 사선으로 잇는다.
+  const SB = 'L-I11D1', GG = 'L-I41K5', imae = at('이매역'), jeongja = at('정자')
+  place('판교', [jeongja[0] - (jeongja[1] - imae[1]), imae[1]])
+  run(GG, '판교', '이매역')
+  run(SB, '판교', '정자'); run(SB, '정자', '미금')
+  // 신분당 남부: 미금에서 남서 사선 2역, 서쪽 수평으로 광교(수원 쪽).
+  const migeum = at('미금')
+  place('수지구청', [migeum[0] - 2 * 44 * S2, migeum[1] + 2 * 44 * S2])
+  run(SB, '미금', '수지구청')
+  place('광교', [at('수지구청')[0] - 4 * 60, at('수지구청')[1]])
+  run(SB, '수지구청', '광교')
+  // 신분당 양재~판교: 3호선이 양재에서 동쪽으로 나가므로 남쪽으로 내려간 뒤, 수인분당선 구룡 행보다 아래에서
+  // 동쪽 수평, 남동 사선으로 판교에 들어가 정자까지 같은 사선으로 이어진다.
+  const yangjae = at('양재'), pangyo = at('판교'), sbDrop = 60
+  const sbDiag = pangyo[1] - yangjae[1] - sbDrop
+  run(SB, '양재', '판교', [yangjae[0], yangjae[1] + sbDrop], [pangyo[0] - sbDiag, yangjae[1] + sbDrop])
+  // 경강선 동쪽: 이매에서 동쪽 수평, 남동 사선, 동쪽 수평, 북동 사선으로 여주.
+  place('경기광주역', [imae[0] + 2 * 60, imae[1]])
+  place('곤지암역', [at('경기광주역')[0] + 2 * 60 * S2, at('경기광주역')[1] + 2 * 60 * S2])
+  // 신둔도예촌역은 이름이 길어 곤지암~이천 수평 구간만 넓힌다.
+  place('이천역', [at('곤지암역')[0] + 2 * 80, at('곤지암역')[1]])
+  place('여주역', [at('이천역')[0] + 3 * 60 * S2, at('이천역')[1] - 3 * 60 * S2])
+  run(GG, '이매역', '경기광주역'); run(GG, '경기광주역', '곤지암역'); run(GG, '곤지암역', '이천역'); run(GG, '이천역', '여주역')
+  // 신림선: 샛강~대방은 9호선·1호선 접점 사이 세로. 대방에서 1호선과 같은 남서 사선으로 나가면 신길 위를 덮으므로
+  // 남쪽으로 내려가 1호선(영등포 행)과 7호선 사이에서 서쪽 수평, 남서로 보라매(7호선). 보라매에서 남쪽 세로 뒤
+  // 남서로 신림(2호선), 신림에서 남쪽 세로로 관악산.
+  const SL = 'L-L11SL', daebang = at('대방'), boramae = at('보라매'), sillim = at('신림')
+  const slRow = boramae[1] - 35
+  run(SL, '샛강', '대방')
+  run(SL, '대방', '보라매', [daebang[0], slRow], [boramae[0] + 35, slRow])
+  run(SL, '보라매', '신림', [boramae[0], sillim[1] - (boramae[0] - sillim[0])])
+  place('관악산', [sillim[0], sillim[1] + 3 * 40])
+  run(SL, '신림', '관악산')
+  // 경의중앙선 왕십리~용산: 왕십리에서 서쪽으로 살짝 나가 남서 사선 한 줄로 옥수(3호선), 서쪽 수평으로 한남·서빙고,
+  // 북서 사선으로 이촌·용산. 4호선 세로선과 6호선 V자 아래를 지나며, 이촌은 4호선 선에서 떨어뜨린다.
+  const oksu = at('옥수'), yongsan = at('용산역'), wsr = at('왕십리')
+  run(GJ, '왕십리', '옥수', [oksu[0] + (oksu[1] - wsr[1]), wsr[1]])
+  const gjTurn = /** @type {Point} */ ([yongsan[0] + (oksu[1] - yongsan[1]), oksu[1]])
+  place('서빙고역', [gjTurn[0] + 40, oksu[1]])
+  run(GJ, '옥수', '서빙고역')
+  place('이촌역', [yongsan[0] + 42, yongsan[1] + 42])
+  run(GJ, '서빙고역', '이촌역', gjTurn); run(GJ, '이촌역', '용산역')
 
   /* ── 누락 검사 ───────────────────────────────────── */
   for (const id of Object.keys(TIDY_ROUTES)) {
