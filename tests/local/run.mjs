@@ -731,14 +731,9 @@ try {
     })
     const line2 = (visited) => new RegExp(`^2호선, \\d+역 중 ${visited}역$`)
     for (const [title, visited] of [['맵 B', 3], ['내 발자취', 1]]) {
-      // 맵 선택 상자는 지금 바꾼 값이 되돌아가는 기존 결함이 있어(이 PR 범위 밖, 보고함) 저장소에서 직접 고른다.
-      await revisit.evaluate(async (title) => {
-        const { mutate } = await import('/src/local/storage.ts')
-        await mutate((state) => {
-          state.selectedMapId = state.maps.find((map) => map.title === title).id
-        })
-      }, title)
+      // 사용자가 쓰는 맵 선택 상자로 바꾼다(고른 값이 원래 맵으로 되돌아가던 결함의 회귀 확인도 겸한다).
       await tab(revisit, '내 정보')
+      await revisit.getByLabel('현재 맵', { exact: true }).selectOption({ label: title })
       await revisit.getByText(`${title} · 개인 맵`, { exact: true }).waitFor()
       await revisit.getByRole('region', { name: '노선별 진척' }).getByRole('listitem', { name: line2(visited) }).waitFor()
       await tab(revisit, '지도')

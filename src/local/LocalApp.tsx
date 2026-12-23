@@ -170,13 +170,16 @@ function DeviceApp({ state }: { state: LocalState }) {
       <select
         aria-label="현재 맵"
         value={map.id}
-        onChange={(event) =>
+        onChange={(event) => {
+          // 고른 값은 지금 바로 읽어 둔다. 저장은 비동기라 콜백이 도는 시점에는 React가 제어 컴포넌트를
+          // 현재 맵 값으로 되돌려 놓아, event.target.value를 그때 읽으면 원래 맵이 다시 저장된다.
+          const id = event.target.value
           void perform(() =>
             mutate((state) => {
-              state.selectedMapId = event.target.value
+              state.selectedMapId = id
             }).then(() => {})
           )
-        }
+        }}
       >
         {state.maps.map((item) => (
           <option key={item.id} value={item.id}>
