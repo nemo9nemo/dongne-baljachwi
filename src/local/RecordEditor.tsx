@@ -12,6 +12,7 @@ import {
   type LocalMap,
   type LocalPhoto,
   type LocalRecord,
+  type LocalState,
   type StoredPhoto
 } from './model'
 import { getState, mutate } from './storage'
@@ -105,7 +106,11 @@ export function RecordEditor({
   leaveRequest: number
   onDirtyChange: (dirty: boolean) => void
   onClose: () => void
-  onSaved: (id: string) => void
+  /**
+   * 저장 성공 뒤 한 번(스펙 18 R-19 축하 판단용). `before`는 이 저장 트랜잭션이 읽은 대상 맵의 바꾸기 전
+   * 기록, `after`는 같은 트랜잭션이 확정한 상태다. 다른 탭의 변경이 끼어도 두 값은 이 저장 하나의 앞뒤다.
+   */
+  onSaved: (id: string, before: readonly LocalRecord[], after: LocalState) => void
   onDelete: (record: LocalRecord) => void
 }) {
   const initial = useMemo<Draft>(
@@ -232,12 +237,16 @@ export function RecordEditor({
         author: record?.author ?? getState().name,
         ...(record?.originId ? { originId: record.originId } : {})
       })
-      await mutate((state) => {
+      // 스펙 18 R-19: 저장 전후 완주 비교는 이 트랜잭션이 읽은 최신 기록으로 한다. 화면 캐시(getState)는
+      // 다른 탭의 복원 등이 끼면 트랜잭션이 본 상태와 달라, 남이 채운 역을 이 저장의 완주로 셀 수 있다.
+      let before: readonly LocalRecord[] = []
+      const after = await mutate((state) => {
         const target = state.maps.find((item) => item.id === map.id)
         if (!target || isReadOnly(target)) throw new Error('현재 맵에는 기록을 수정할 수 없어요.')
         const existing = target.records.find((item) => item.id === id)
         if (record && (!existing || existing.revision !== record.revision))
           throw new Error('다른 화면에서 기록이 바뀌었어요. 닫은 뒤 최신 기록을 다시 열어주세요.')
+        before = [...target.records]
         target.records = existing
           ? target.records.map((item) => (item.id === id ? next : item))
           : [...target.records, next]
@@ -245,7 +254,7 @@ export function RecordEditor({
       }, prepared)
       setTagInput('')
       onDirtyChange(false)
-      onSaved(id)
+      onSaved(id, before, after)
     } catch (error) {
       setError(errorMessage(error))
     } finally {

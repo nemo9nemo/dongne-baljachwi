@@ -97,6 +97,13 @@ export function currentMap(state: LocalState): LocalMap {
 export function isReadOnly(map: LocalMap): boolean {
   return map.share?.role === 'guest'
 }
+/**
+ * 이 기기의 내 기록 수. 받은 공유 맵은 상대의 원본이라 뺀다. 백업 알림과 첫 기록 축하(스펙 18 R-18)가
+ * 같은 셈법이어야 해서 한 곳에 둔다.
+ */
+export function ownRecordCount(state: LocalState): number {
+  return state.maps.filter((map) => !isReadOnly(map)).reduce((sum, map) => sum + map.records.length, 0)
+}
 export function photoIds(state: LocalState): Set<string> {
   return new Set(
     state.maps.flatMap((map) =>

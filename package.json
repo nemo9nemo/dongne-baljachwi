@@ -19,6 +19,7 @@
     "service:inspect": "node --env-file-if-exists=.env.local scripts/inspect-service.mjs",
     "design:verify": "node tests/design/mockup.mjs",
     "test:design": "node --test tests/design/contrast.test.mjs",
+    "test:unit": "node --test tests/local/progress.test.mjs",
     "photos:cleanup": "node --env-file-if-exists=.env.local scripts/cleanup-photos.mjs",
     "share:server": "node --env-file-if-exists=.env.local scripts/sharing/serve.mjs",
     "test:local": "node tests/local/run.mjs",

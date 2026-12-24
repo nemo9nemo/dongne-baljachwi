@@ -14,6 +14,7 @@ import { RecordDetail } from './RecordDetail'
 import { RecordEditor } from './RecordEditor'
 import { listenAndroidBack } from './back-button'
 import { BackupReminder } from './BackupReminder'
+import { celebrateSave } from './revisit'
 import './local.css'
 
 const tabFromHash = (): Tab =>
@@ -169,13 +170,16 @@ function DeviceApp({ state }: { state: LocalState }) {
       <select
         aria-label="현재 맵"
         value={map.id}
-        onChange={(event) =>
+        onChange={(event) => {
+          // 고른 값은 지금 바로 읽어 둔다. 저장은 비동기라 콜백이 도는 시점에는 React가 제어 컴포넌트를
+          // 현재 맵 값으로 되돌려 놓아, event.target.value를 그때 읽으면 원래 맵이 다시 저장된다.
+          const id = event.target.value
           void perform(() =>
             mutate((state) => {
-              state.selectedMapId = event.target.value
+              state.selectedMapId = id
             }).then(() => {})
           )
-        }
+        }}
       >
         {state.maps.map((item) => (
           <option key={item.id} value={item.id}>
@@ -293,8 +297,10 @@ function DeviceApp({ state }: { state: LocalState }) {
               onDirtyChange={markDirty}
               onClose={closeTop}
               onDelete={removeRecord}
-              onSaved={(id) => {
-                notify('저장했어요')
+              onSaved={(id, before, after) => {
+                // 스펙 18 R-16·R-20: 편집기가 넘긴 같은 저장 트랜잭션의 앞뒤를 비교해 첫 기록·첫 완주면
+                // 같은 토스트의 문구만 축하로 바꾼다.
+                notify(celebrateSave(before, after, map.id, id, !layer.record) ?? '저장했어요')
                 // 상세에서 수정했다면 그 상세로 돌아가고, 새 기록이면 편집 층을 상세로 바꾼다.
                 if (layers[index - 1]?.kind === 'detail') closeTop()
                 else {

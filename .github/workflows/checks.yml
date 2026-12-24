@@ -21,6 +21,7 @@ jobs:
       - run: npm run test:db
       - run: npm run line-map:check
       - run: npm run test:line-map
+      - run: npm run test:unit
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
         env:
