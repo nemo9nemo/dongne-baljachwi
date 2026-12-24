@@ -831,6 +831,76 @@ try {
     assert.deepEqual(errors, [])
     await blockedContext.close()
   })
+  await check('읽기는 되고 쓰기만 막힌 저장소에서도 닫은 카드는 숨고 완주 축하는 반복되지 않음 (AC-30·R-14·R-18)', async () => {
+    const quotaContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    await quotaContext.addInitScript(() => {
+      // 저장소에는 옛 값(어제 닫음, 완주 기록 없음)이 남아 있고, 이 두 키는 쓰기만 용량 초과로 실패한다.
+      const write = Storage.prototype.setItem
+      write.call(localStorage, 'dbj.memories-hidden-on', '2000-01-01')
+      write.call(localStorage, 'dbj.celebrations', JSON.stringify({ v: 1, firstRecord: true, lines: [] }))
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'dbj.memories-hidden-on' || key === 'dbj.celebrations')
+          throw new DOMException('용량이 부족해요', 'QuotaExceededError')
+        return write.call(this, key, value)
+      }
+    })
+    const quota = await pageFor(quotaContext)
+    assert.equal(await saveAt('용유', near, '쓰기 막힌 작년 오늘', quota), '저장했어요')
+    await tab(quota, '기록')
+    const card = quota.getByRole('region', { name: '지난 오늘의 발자취' })
+    await card.waitFor()
+    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
+    await tab(quota, '지도')
+    await tab(quota, '기록')
+    await quota.getByRole('heading', { name: '쓰기 막힌 작년 오늘', exact: true }).waitFor()
+    assert.equal(await card.count(), 0, '저장소의 옛 숨김 날짜가 오늘 닫은 값을 덮으면 안 된다')
+    for (const name of ['워터파크', '파라다이스시티', '합동청사', '장기주차장'])
+      assert.equal(await saveAt(name, other, `쓰기 막힌 ${name}`, quota), '저장했어요')
+    assert.equal(await saveAt('인천국제공항', other, '쓰기 막힌 마지막 역', quota), '자기부상 완주! 6역을 모두 다녀왔어요')
+    // 마지막 역 기록을 지웠다가 다시 남겨도, 이 실행에서 이미 축하했으니 다시 축하하지 않는다.
+    await quota.evaluate(async () => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        const map = state.maps[0]
+        map.records = map.records.filter((record) => record.place !== '쓰기 막힌 마지막 역')
+        map.revision++
+      })
+    })
+    assert.equal(await saveAt('인천국제공항', other, '쓰기 막힌 다시 마지막', quota), '저장했어요')
+    assert.equal(await quota.getByRole('alert').count(), 0)
+    assert.deepEqual(errors, [])
+    await quotaContext.close()
+  })
+  await check('다른 탭이 마지막 역을 채운 뒤 이 탭에서 기존 기록만 고치면 완주 축하 없음 (R-19)', async () => {
+    const raceContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const first = await pageFor(raceContext)
+    for (const [index, name] of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'].entries())
+      await saveAt(name, other, `경쟁 ${index + 1}`, first)
+    // 다른 탭이 백업 복원처럼 마지막 역을 채운다. 알림(BroadcastChannel)이 이 탭에 닿기 전 상태를 만들려고
+    // 그 탭의 알림만 끈다. 이 탭의 화면 캐시는 5/6역인 채로 남는다.
+    const second = await raceContext.newPage()
+    await second.goto(base)
+    await second.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await second.evaluate(async () => {
+      BroadcastChannel.prototype.postMessage = () => {}
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        const map = state.maps[0]
+        // 자기부상 인천국제공항역(공항철도 역과 다른 역 코드)
+        map.records.push({ ...map.records[0], id: crypto.randomUUID(), stationCode: 'S-S28M1-101', place: '다른 탭 마지막 역', revision: 0 })
+        map.revision++
+      })
+    })
+    await second.close()
+    await edit(first, '경쟁 1')
+    await first.getByLabel('기억할 이야기', { exact: false }).fill('메모만 고침')
+    await first.getByRole('button', { name: '저장', exact: true }).click()
+    await first.getByRole('dialog').getByText('메모만 고침').waitFor()
+    assert.equal((await first.locator('.local-toast').textContent()).trim(), '저장했어요')
+    assert.deepEqual(errors, [])
+    await raceContext.close()
+  })
   console.log(JSON.stringify({ passed, artifacts: directory }))
 } catch (error) {
   console.error(error)

@@ -23,23 +23,26 @@ export const progressOf = (records: readonly LocalRecord[]): LineProgress[] =>
  */
 const CELEBRATIONS_KEY = `${STORAGE_PREFIX}celebrations`,
   MEMORIES_HIDDEN_KEY = `${STORAGE_PREFIX}memories-hidden-on`
-const fallback = new Map<string, string>()
+// 쓰기에 실패한 키의 최신 값. 읽기만 되고 쓰기는 막힌 기기(용량 초과 등)에서는 저장소에 남은 옛 값이
+// 이 실행의 최신 값을 덮으면 안 되므로, 여기 값이 있으면 저장소보다 먼저 쓴다. 쓰기가 성공하면 지운다.
+const unsaved = new Map<string, string>()
 
 function readSetting(key: string): string | null {
+  const pending = unsaved.get(key)
+  if (pending !== undefined) return pending
   try {
-    const value = window.localStorage.getItem(key)
-    if (value !== null) return value
+    return window.localStorage.getItem(key)
   } catch {
-    // 저장소를 쓸 수 없으면 메모리 값으로 대신한다.
+    return null
   }
-  return fallback.get(key) ?? null
 }
 function writeSetting(key: string, value: string) {
-  fallback.set(key, value)
   try {
     window.localStorage.setItem(key, value)
+    unsaved.delete(key)
   } catch {
-    // 표시 상태라 저장에 실패해도 기록 저장은 그대로 성공이다.
+    // 표시 상태라 저장에 실패해도 기록 저장은 그대로 성공이다. 이 실행 안에서는 메모리 값으로 이어 간다.
+    unsaved.set(key, value)
   }
 }
 
@@ -57,9 +60,14 @@ function readCelebrations(): Celebrations {
  * R-16: 편집 화면 저장 성공 직후에만 부른다. 저장 전후 상태를 비교해 축하 문구를 정하고 기록한다.
  * 문구가 없으면 null — 호출하는 쪽이 "저장했어요"를 띄운다.
  */
-export function celebrateSave(before: LocalState, after: LocalState, mapId: string, recordId: string, isNew: boolean) {
-  const prev = before.maps.find((map) => map.id === mapId),
-    next = after.maps.find((map) => map.id === mapId)
+export function celebrateSave(
+  before: readonly LocalRecord[],
+  after: LocalState,
+  mapId: string,
+  recordId: string,
+  isNew: boolean
+) {
+  const next = after.maps.find((map) => map.id === mapId)
   // R-17: 읽기 전용 맵에는 저장 자체가 없지만 방어한다.
   if (!next || next.share?.role === 'guest') return null
   const record = next.records.find((item) => item.id === recordId)
@@ -67,7 +75,7 @@ export function celebrateSave(before: LocalState, after: LocalState, mapId: stri
   const { text, next: stored } = decideCelebration({
     isNew,
     ownCountAfter: ownRecordCount(after),
-    before: progressOf(prev?.records ?? []),
+    before: progressOf(before),
     after: progressOf(next.records),
     primaryLine: station ? lineGroupsOf(station.lineCodes)[0]?.id : undefined,
     stored: readCelebrations()
