@@ -55,11 +55,12 @@ async function tab(page, name) {
 async function close(page) {
   await page.getByRole('dialog').getByRole('button', { name: '닫기', exact: true }).last().click()
 }
-async function makeRecord(page, title, photo = false) {
+async function makeRecord(page, title, photo = false, date = null) {
   await tab(page, '지도')
   await page.getByRole('textbox', { name: '역 이름 검색' }).fill('성수')
   await page.locator('.local-results button').first().click()
   await page.getByRole('button', { name: '이 역에 기록 남기기 ＋', exact: true }).click()
+  if (date) await page.getByLabel('방문 날짜').fill(date)
   await page.getByLabel('장소 이름', { exact: false }).fill(title)
   await page.getByLabel('기억할 이야기', { exact: false }).fill('사진과 함께 남긴 실제 기기 기록')
   if (photo) {
@@ -398,6 +399,39 @@ try {
       (await rows.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))).map((label) => /^2호선, \d+역 중 1역$/.test(label)),
       [true]
     )
+    // AC-21 (스펙 18 R-11): 받은 공유 맵의 지난 오늘 카드는 그 맵 기록만 보이고, 누르면 읽기 전용 상세가 열린다.
+    // 받는 기기의 개인 맵에도 같은 날 기록을 넣어 두고, 그 기록이 섞이지 않는지 본다.
+    const lastYear = await guest.evaluate(() => {
+      const now = new Date(), pad = (n) => String(n).padStart(2, '0')
+      // 오늘이 2월 29일이면 작년에는 그날이 없으므로 4년 전을 쓴다.
+      const ago = now.getMonth() === 1 && now.getDate() === 29 ? 4 : 1
+      return `${now.getFullYear() - ago}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+    })
+    await guest.evaluate(async (date) => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        const shared = state.maps.find((map) => map.share?.role === 'guest')
+        const personal = state.maps.find((map) => map.share?.role !== 'guest')
+        if (!shared || !personal) throw new Error('받은 공유 맵과 개인 맵이 모두 있어야 한다')
+        personal.records.push({ ...shared.records[0], id: crypto.randomUUID(), date, place: '개인 맵 작년 오늘', photos: [] })
+      })
+    }, lastYear)
+    await makeRecord(host, '공유 맵 작년 오늘', false, lastYear)
+    await tab(guest, '기록')
+    await guest.getByRole('heading', { name: '공유 맵 작년 오늘', exact: true }).waitFor({ timeout: 30000 })
+    const memories = guest.getByRole('region', { name: '지난 오늘의 발자취' })
+    await memories.waitFor()
+    const memoryItems = memories.getByRole('listitem').getByRole('button')
+    assert.deepEqual(
+      (await memoryItems.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label')))).map((label) => label.endsWith(', 공유 맵 작년 오늘')),
+      [true]
+    )
+    await memoryItems.first().click()
+    const memoryDetail = guest.getByRole('dialog')
+    await memoryDetail.getByRole('heading', { name: '공유 맵 작년 오늘', exact: true }).waitFor()
+    assert.equal(await memoryDetail.getByRole('button', { name: '수정', exact: true }).count(), 0)
+    assert.equal(await memoryDetail.getByRole('button', { name: '더보기' }).count(), 0)
+    await close(guest)
   })
   await check('연결 서버가 끊겨도 개인 맵 전환하고 복귀 후 상대에게 해제 전달', async () => {
     await guestContext.route('**/api/device-share/**', (route) => route.abort())
@@ -658,6 +692,16 @@ try {
     await tab(revisit, '기록')
     await revisit.getByRole('heading', { name: '작년 오늘 바다' }).waitFor()
     assert.equal(await revisit.getByRole('region', { name: '지난 오늘의 발자취' }).count(), 0)
+    assert.equal(await revisit.evaluate(() => localStorage.getItem('dbj.memories-hidden-on')), today)
+    // AC-19 (R-14): 숨김은 닫은 날짜 하나에만 걸린다. 저장된 날짜가 오늘이 아니면(다음 해당일) 카드가 다시 보인다.
+    // 시계를 넘기면 알림 타이머가 흔들리므로, 닫은 날을 과거로 바꿔 "다음 날이 된 상태"를 만든다.
+    await revisit.evaluate(() => localStorage.setItem('dbj.memories-hidden-on', '2000-01-01'))
+    await revisit.reload()
+    await tab(revisit, '기록')
+    await card.waitFor()
+    // 뒤 검사(AC-06·31)가 "오늘 닫음" 상태를 쓰므로 다시 닫아 둔다.
+    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
     assert.equal(await revisit.evaluate(() => localStorage.getItem('dbj.memories-hidden-on')), today)
   })
   await check('노선을 다 채우면 완주 축하 한 번, 칩·상단 숫자·내 정보에 진척 반영 (AC-07·08·10·25·33·34)', async () => {
