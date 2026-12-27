@@ -5,6 +5,7 @@ import {
   decideCelebration,
   groupStationSets,
   lineProgress,
+  markExistingUser,
   parseCelebrations,
   type Celebrations,
   type LineProgress
@@ -82,6 +83,15 @@ export function celebrateSave(
   })
   if (text) writeSetting(CELEBRATIONS_KEY, JSON.stringify(stored))
   return text
+}
+
+/**
+ * R-18: 상태를 읽을 때마다 부른다. 기록이 2개 이상인 기존 사용자를 첫 기록 축하 대상에서 뺀다.
+ * 기록을 다 지운 뒤에는 기존 사용자였는지 알 수 없으므로, 기록이 남아 있을 때 미리 남겨 둔다.
+ */
+export function rememberExistingUser(state: LocalState) {
+  const next = markExistingUser(readCelebrations(), ownRecordCount(state))
+  if (next) writeSetting(CELEBRATIONS_KEY, JSON.stringify(next))
 }
 
 /** R-14: 오늘 날짜로 숨긴 지난 오늘 카드인지. */

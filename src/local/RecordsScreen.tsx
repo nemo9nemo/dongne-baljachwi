@@ -182,7 +182,10 @@ function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRec
           // 보이는 글자 "닫기"로 시작해야 음성 명령("닫기 누르기")으로도 찾을 수 있다(WCAG 2.5.3).
           aria-label="닫기, 지난 오늘의 발자취 오늘은 숨기기"
           onClick={() => {
-            hideMemoriesOn(today)
+            // R-14: 탭을 연 채 자정을 넘겼을 수 있으므로, 연 때가 아니라 누른 때의 날짜로 숨긴다.
+            const now = localDateKey()
+            hideMemoriesOn(now)
+            setToday(now)
             setHidden(true)
           }}
         >

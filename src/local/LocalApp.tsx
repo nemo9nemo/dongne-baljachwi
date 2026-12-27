@@ -14,7 +14,7 @@ import { RecordDetail } from './RecordDetail'
 import { RecordEditor } from './RecordEditor'
 import { listenAndroidBack } from './back-button'
 import { BackupReminder } from './BackupReminder'
-import { celebrateSave } from './revisit'
+import { celebrateSave, rememberExistingUser } from './revisit'
 import './local.css'
 
 const tabFromHash = (): Tab =>
@@ -382,7 +382,10 @@ export default function LocalApp() {
   useEffect(() => {
     let alive = true
     const update = () => {
-      if (alive) setState(getState())
+      if (!alive) return
+      const next = getState()
+      rememberExistingUser(next)
+      setState(next)
     }
     const unsubscribe = subscribe(update)
     void loadState()

@@ -872,6 +872,52 @@ try {
     assert.deepEqual(errors, [])
     await quotaContext.close()
   })
+  await check('기록 2개 이상으로 업데이트한 기존 사용자는 기록을 모두 지우고 다시 남겨도 첫 기록 축하 없음 (R-18)', async () => {
+    const oldContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const old = await pageFor(oldContext)
+    await saveAt('용유', other, '업데이트 전 1', old)
+    await saveAt('워터파크', other, '업데이트 전 2', old)
+    // 축하 기능이 없던 버전에서 쓰던 기기: 기록은 2개이고 축하 설정값은 없다.
+    await old.evaluate(() => localStorage.removeItem('dbj.celebrations'))
+    await old.reload()
+    await old.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await old.evaluate(async () => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        state.maps[0].records = []
+        state.maps[0].revision++
+      })
+    })
+    assert.equal(await saveAt('합동청사', other, '다시 처음', old), '저장했어요')
+    assert.deepEqual(errors, [])
+    await oldContext.close()
+  })
+  await check('기록 탭을 연 채 자정을 넘긴 뒤 닫으면 새 날짜로 숨김 (R-14)', async () => {
+    const nightContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    // 날짜만 고정하고 타이머는 그대로 둔다. pageFor보다 먼저 시계를 걸어야 첫 화면부터 그 날짜다.
+    const night = await nightContext.newPage()
+    night.on('pageerror', (error) => errors.push(error.message))
+    night.on('dialog', (dialog) => void dialog.accept())
+    await night.clock.setFixedTime(new Date('2026-06-15T23:59:00+09:00'))
+    await night.goto(base)
+    await night.getByRole('heading', { name: '오늘의 발자취는 어디인가요' }).waitFor()
+    await saveAt('용유', '2025-06-15', '자정 전 그날', night)
+    await saveAt('워터파크', '2025-06-16', '자정 뒤 그날', night)
+    await tab(night, '기록')
+    const card = night.getByRole('region', { name: '지난 오늘의 발자취' })
+    await card.getByRole('button', { name: /자정 전 그날$/ }).waitFor()
+    // 탭을 다시 그리지 않고(보이는 상태 그대로) 자정을 넘긴다.
+    await night.clock.setFixedTime(new Date('2026-06-16T00:01:00+09:00'))
+    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
+    assert.equal(await night.evaluate(() => localStorage.getItem('dbj.memories-hidden-on')), '2026-06-16')
+    await tab(night, '지도')
+    await tab(night, '기록')
+    await night.getByRole('heading', { name: '자정 뒤 그날', exact: true }).waitFor()
+    assert.equal(await card.count(), 0, '자정 뒤 닫은 카드가 새 날짜의 기록으로 다시 뜨면 안 된다')
+    assert.deepEqual(errors, [])
+    await nightContext.close()
+  })
   await check('다른 탭이 마지막 역을 채운 뒤 이 탭에서 기존 기록만 고치면 완주 축하 없음 (R-19)', async () => {
     const raceContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
     const first = await pageFor(raceContext)

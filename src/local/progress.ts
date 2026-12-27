@@ -90,6 +90,15 @@ export function parseCelebrations(value: unknown): Celebrations {
 }
 
 /**
+ * R-18: 이미 내 기록이 2개 이상인 기기는 첫 기록 축하 대상이 아니다. 업데이트 뒤 기록을 모두 지우고 다시 남겨도
+ * 뜨지 않도록, 그 사실을 처음 본 때 표시를 남긴다. 바꿀 것이 없으면 null.
+ */
+export function markExistingUser(stored: Celebrations, ownCount: number): Celebrations | null {
+  if (stored.firstRecord || ownCount < 2) return null
+  return { ...stored, firstRecord: true }
+}
+
+/**
  * R-18~R-21: 사용자가 편집 화면에서 저장한 직후 띄울 문구와 갱신할 축하 기록.
  * 문구가 없으면 기존 "저장했어요"를 그대로 쓴다(R-20: 토스트는 하나).
  */
