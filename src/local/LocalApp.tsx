@@ -300,7 +300,9 @@ function DeviceApp({ state }: { state: LocalState }) {
               onSaved={(id, before, after) => {
                 // 스펙 18 R-16·R-20: 편집기가 넘긴 같은 저장 트랜잭션의 앞뒤를 비교해 첫 기록·첫 완주면
                 // 같은 토스트의 문구만 축하로 바꾼다.
-                notify(celebrateSave(before, after, map.id, id, !layer.record) ?? '저장했어요')
+                // 축하 판정은 탭 사이 잠금을 기다린다. 앞 토스트가 새 저장의 알림처럼 남아 있지 않게 먼저 지운다.
+                setNotice(null)
+                void celebrateSave(before, after, map.id, id, !layer.record).then((text) => notify(text ?? '저장했어요'))
                 // 상세에서 수정했다면 그 상세로 돌아가고, 새 기록이면 편집 층을 상세로 바꾼다.
                 if (layers[index - 1]?.kind === 'detail') closeTop()
                 else {

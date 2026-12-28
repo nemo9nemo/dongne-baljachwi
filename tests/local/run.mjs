@@ -918,6 +918,99 @@ try {
     assert.deepEqual(errors, [])
     await nightContext.close()
   })
+  await check('실행 중 설정 읽기가 실패해도 닫은 카드는 숨고 완주 축하는 반복되지 않음 (R-14·R-19)', async () => {
+    const readContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    await readContext.addInitScript(() => {
+      // 정상으로 읽고 쓴 뒤, 같은 실행 중에 이 두 키의 읽기만 실패하게 만든다.
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (window.failSettingReads && (key === 'dbj.memories-hidden-on' || key === 'dbj.celebrations'))
+          throw new DOMException('읽을 수 없어요', 'SecurityError')
+        return read.call(this, key)
+      }
+    })
+    const reader = await pageFor(readContext)
+    await saveAt('용유', near, '읽기 실패 작년 오늘', reader)
+    for (const name of ['워터파크', '파라다이스시티', '합동청사', '장기주차장'])
+      await saveAt(name, other, `읽기 실패 ${name}`, reader)
+    assert.equal(await saveAt('인천국제공항', other, '읽기 실패 마지막 역', reader), '자기부상 완주! 6역을 모두 다녀왔어요')
+    await tab(reader, '기록')
+    const card = reader.getByRole('region', { name: '지난 오늘의 발자취' })
+    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
+    await reader.evaluate(() => {
+      window.failSettingReads = true
+    })
+    await tab(reader, '지도')
+    await tab(reader, '기록')
+    await reader.getByRole('heading', { name: '읽기 실패 작년 오늘', exact: true }).waitFor()
+    assert.equal(await card.count(), 0, '읽기가 실패해도 오늘 닫은 카드는 다시 뜨면 안 된다')
+    await reader.evaluate(async () => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        const map = state.maps[0]
+        map.records = map.records.filter((record) => record.place !== '읽기 실패 마지막 역')
+        map.revision++
+      })
+    })
+    assert.equal(await saveAt('인천국제공항', other, '읽기 실패 다시 마지막', reader), '저장했어요')
+    assert.deepEqual(errors, [])
+    await readContext.close()
+  })
+  await check('두 탭의 축하 판정은 잠금으로 차례대로 — 다른 탭이 남긴 완주 표시를 덮지 않음 (R-19)', async () => {
+    const lockContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const mine = await pageFor(lockContext)
+    for (const name of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'])
+      await saveAt(name, other, `잠금 ${name}`, mine)
+    // 다른 탭이 자기 완주를 판정하는 중이라 축하 잠금을 쥐고 있다.
+    const otherTab = await lockContext.newPage()
+    await otherTab.goto(base)
+    await otherTab.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await otherTab.evaluate(
+      () =>
+        new Promise((held) => {
+          void navigator.locks.request('dbj.celebrations', () => {
+            held()
+            return new Promise((release) => {
+              window.releaseCelebrations = release
+            })
+          })
+        })
+    )
+    const saving = saveAt('인천국제공항', other, '잠금 마지막 역', mine)
+    await mine.getByRole('dialog').getByRole('heading', { name: '잠금 마지막 역', exact: true }).waitFor()
+    await mine.waitForTimeout(300)
+    assert.equal(await mine.locator('.local-toast').count(), 0, '잠금을 기다리는 동안 축하를 판정하면 안 된다')
+    // 다른 탭이 잠금 안에서 신림선 완주를 남기고 잠금을 푼다.
+    await otherTab.evaluate(() => {
+      const stored = JSON.parse(localStorage.getItem('dbj.celebrations'))
+      localStorage.setItem('dbj.celebrations', JSON.stringify({ ...stored, lines: [...stored.lines, 'line-sillim'] }))
+      window.releaseCelebrations()
+    })
+    assert.equal(await saving, '자기부상 완주! 6역을 모두 다녀왔어요')
+    const lines = await mine.evaluate(() => JSON.parse(localStorage.getItem('dbj.celebrations')).lines)
+    assert.equal(lines.includes('line-sillim'), true, '다른 탭이 남긴 완주 표시가 남아야 한다')
+    assert.equal(lines.length, 2)
+    assert.deepEqual(errors, [])
+    await lockContext.close()
+  })
+  await check('한 창에서 닫은 지난 오늘 카드는 다른 창에서도 바로 숨음 (R-14)', async () => {
+    const twinContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const left = await pageFor(twinContext)
+    await saveAt('용유', near, '두 창 작년 오늘', left)
+    const right = await pageFor(twinContext)
+    for (const page of [left, right]) {
+      await tab(page, '기록')
+      await page.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor()
+    }
+    await left
+      .getByRole('region', { name: '지난 오늘의 발자취' })
+      .getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true })
+      .click()
+    await right.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
+    assert.deepEqual(errors, [])
+    await twinContext.close()
+  })
   await check('다른 탭이 마지막 역을 채운 뒤 이 탭에서 기존 기록만 고치면 완주 축하 없음 (R-19)', async () => {
     const raceContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
     const first = await pageFor(raceContext)

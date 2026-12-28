@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { stationByCode, stationLabel } from './catalog'
 import { localDateKey, memoriesOn } from './progress'
-import { hideMemoriesOn, memoriesHiddenOn } from './revisit'
+import { hideMemoriesOn, memoriesHiddenOn, watchMemoriesHidden } from './revisit'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
 import { Photo, RecordRow } from './components'
@@ -164,7 +164,16 @@ function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRec
       setHidden(memoriesHiddenOn(now))
     }
     document.addEventListener('visibilitychange', refresh)
-    return () => document.removeEventListener('visibilitychange', refresh)
+    // 다른 창에서 닫으면 이 창도 바로 숨긴다. 날짜는 지금 기기 날짜로 다시 본다.
+    const unwatch = watchMemoriesHidden(() => {
+      const now = localDateKey()
+      setToday(now)
+      setHidden(memoriesHiddenOn(now))
+    })
+    return () => {
+      document.removeEventListener('visibilitychange', refresh)
+      unwatch()
+    }
   }, [])
   useEffect(() => {
     if (expanded) firstExtra.current?.focus()
