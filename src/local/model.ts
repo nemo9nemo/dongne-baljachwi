@@ -1,5 +1,7 @@
 import { stationByCode } from './catalog'
 import { todayKst } from '../lib/format-date'
+import { STORAGE_PREFIX } from '../lib/app-storage'
+import { emptyCelebrations, markExistingUser, parseCelebrations, parseRevisitMarks, type RevisitMarks } from './progress'
 
 export const SCHEMA = 1
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024
@@ -62,6 +64,8 @@ export type LocalState = {
   revocations: PendingRevocation[]
   lastBackup: string | null
   backupVersion: number | null
+  /** 스펙 18 §4.2: 축하·지난 오늘 카드 표시. 기록과 같은 트랜잭션으로 읽고 써서 탭이 여러 개여도 꼬이지 않는다. */
+  revisit: RevisitMarks
 }
 export type StoredPhoto = { id: string; blob: Blob; thumbnail?: Blob }
 export type SharedSnapshot = {
@@ -86,8 +90,48 @@ export function initialState(): LocalState {
     maps: [map],
     revocations: [],
     lastBackup: null,
-    backupVersion: null
+    backupVersion: null,
+    revisit: { celebrations: emptyCelebrations(), memoriesHiddenOn: null }
   }
+}
+
+/*
+ * 스펙 18 §4.2: 이 칸이 생기기 전에는 표시를 기기 설정(localStorage)에 두었다. 칸이 없는 상태를 처음 읽을 때
+ * 그 값을 한 번 가져온다. 설정을 못 읽으면 빈 값으로 시작한다(결과는 축하가 한 번 더 뜰 수 있는 정도다).
+ */
+function legacySetting(key: string): string | null {
+  try {
+    return window.localStorage.getItem(`${STORAGE_PREFIX}${key}`)
+  } catch {
+    return null
+  }
+}
+function legacyMarks(): RevisitMarks {
+  let celebrations: unknown = null
+  try {
+    celebrations = JSON.parse(legacySetting('celebrations') ?? 'null') as unknown
+  } catch {
+    celebrations = null
+  }
+  return { celebrations: parseCelebrations(celebrations), memoriesHiddenOn: legacySetting('memories-hidden-on') }
+}
+
+/**
+ * 저장소에서 읽은 상태를 현재 형식으로 맞춘다. 바뀐 것이 있으면 true — 호출하는 쪽이 다시 저장할지 정한다.
+ * R-18: 내 기록이 2개 이상이면 첫 기록 축하 대상에서 뺀다. 기록을 다 지운 뒤에는 기존 사용자였는지 알 수
+ * 없으므로, 상태를 쓸 때마다(복원 포함) 이 규칙을 같은 트랜잭션 안에서 적용한다.
+ */
+export function upgradeState(state: LocalState): boolean {
+  const stored = parseRevisitMarks((state as { revisit?: unknown }).revisit)
+  const moved = !stored
+  state.revisit = stored ?? legacyMarks()
+  return settleRevisitMarks(state) || moved
+}
+export function settleRevisitMarks(state: LocalState): boolean {
+  const next = markExistingUser(state.revisit.celebrations, ownRecordCount(state))
+  if (!next) return false
+  state.revisit.celebrations = next
+  return true
 }
 export function currentMap(state: LocalState): LocalMap {
   const map = state.maps.find((item) => item.id === state.selectedMapId)

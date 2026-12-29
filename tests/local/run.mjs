@@ -621,6 +621,42 @@ try {
     await close(page)
     return text
   }
+  /** 스펙 18 §4.2: 기록 저장소에 있는 축하·카드 숨김 표시. */
+  async function marksOf(page) {
+    return page.evaluate(async () => (await import('/src/local/storage.ts')).getState().revisit)
+  }
+  async function untilMarks(page, ok) {
+    for (let tries = 0; tries < 50; tries++) {
+      if (ok(await marksOf(page))) return
+      await page.waitForTimeout(100)
+    }
+    assert.fail(`표시 상태가 기대와 다름: ${JSON.stringify(await marksOf(page))}`)
+  }
+  /** 이전 버전 상태를 흉내 낸다: 기기 DB의 상태에서 revisit 칸을 지운다(앱 코드를 거치지 않고 직접). */
+  async function stripRevisit(page) {
+    await page.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const request = indexedDB.open('dongne-baljachwi-device-v1')
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            const db = request.result
+            const transaction = db.transaction('state', 'readwrite')
+            const store = transaction.objectStore('state')
+            const read = store.get('current')
+            read.onsuccess = () => {
+              const { revisit: _removed, ...rest } = read.result
+              store.put(rest, 'current')
+            }
+            transaction.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            transaction.onerror = () => reject(transaction.error)
+          }
+        })
+    )
+  }
   /** 여러 폭 × 라이트·다크에서 가로 넘침이 없는지(AC-33). 화면 모드가 '시스템'이라 OS 설정 흉내로 바꾼다. */
   async function eachLayout(page, extra = async () => {}) {
     for (const width of [360, 390, 480, 1280])
@@ -636,7 +672,7 @@ try {
   await check('첫 기록은 축하 문구로, 두 번째부터는 저장했어요 (AC-22)', async () => {
     assert.match(await saveAt('용유', near, '작년 오늘 바다'), /^첫 발자취를 남겼어요 · 자기부상 1\/6역$/)
     assert.equal(await saveAt('워터파크', far, '삼 년 전 오늘'), '저장했어요')
-    assert.equal(await revisit.evaluate(() => JSON.parse(localStorage.getItem('dbj.celebrations')).firstRecord), true)
+    assert.equal((await marksOf(revisit)).celebrations.firstRecord, true)
   })
   await check('지난 오늘 카드: 가까운 해부터, 백업 알림 아래, 3개 넘으면 펼치기, 검색 중 숨김, 상세 열기, 닫으면 오늘은 다시 열어도 숨김 (AC-12·16·17·18·19·20·33)', async () => {
     await saveAt('파라다이스시티', other, '다른 날')
@@ -688,21 +724,28 @@ try {
     await card.waitFor()
     await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
     await card.waitFor({ state: 'detached' })
+    // 닫기는 기록 저장소 쓰기다. 확정된 뒤 다시 열어 남아 있는지 본다.
+    await untilMarks(revisit, (marks) => marks.memoriesHiddenOn === today)
     await revisit.reload()
     await tab(revisit, '기록')
     await revisit.getByRole('heading', { name: '작년 오늘 바다' }).waitFor()
     assert.equal(await revisit.getByRole('region', { name: '지난 오늘의 발자취' }).count(), 0)
-    assert.equal(await revisit.evaluate(() => localStorage.getItem('dbj.memories-hidden-on')), today)
+    assert.equal((await marksOf(revisit)).memoriesHiddenOn, today)
     // AC-19 (R-14): 숨김은 닫은 날짜 하나에만 걸린다. 저장된 날짜가 오늘이 아니면(다음 해당일) 카드가 다시 보인다.
     // 시계를 넘기면 알림 타이머가 흔들리므로, 닫은 날을 과거로 바꿔 "다음 날이 된 상태"를 만든다.
-    await revisit.evaluate(() => localStorage.setItem('dbj.memories-hidden-on', '2000-01-01'))
+    await revisit.evaluate(async () => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        state.revisit.memoriesHiddenOn = '2000-01-01'
+      })
+    })
     await revisit.reload()
     await tab(revisit, '기록')
     await card.waitFor()
     // 뒤 검사(AC-06·31)가 "오늘 닫음" 상태를 쓰므로 다시 닫아 둔다.
     await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
     await card.waitFor({ state: 'detached' })
-    assert.equal(await revisit.evaluate(() => localStorage.getItem('dbj.memories-hidden-on')), today)
+    await untilMarks(revisit, (marks) => marks.memoriesHiddenOn === today)
   })
   await check('노선을 다 채우면 완주 축하 한 번, 칩·상단 숫자·내 정보에 진척 반영 (AC-07·08·10·25·33·34)', async () => {
     assert.equal(await saveAt('합동청사', other, '넷째 역'), '저장했어요')
@@ -792,8 +835,8 @@ try {
     assert.deepEqual(errors, [])
   })
   await check('백업 파일에 축하·숨김 표시 상태가 들어가지 않고 형식 버전도 그대로 (AC-31)', async () => {
-    const stored = await revisit.evaluate(() => [localStorage.getItem('dbj.celebrations'), localStorage.getItem('dbj.memories-hidden-on')])
-    assert.ok(stored.every(Boolean), '축하·숨김 값이 저장돼 있어야 검사가 의미 있다')
+    const stored = await marksOf(revisit)
+    assert.ok(stored.celebrations.lines.length && stored.memoriesHiddenOn, '축하·숨김 값이 저장돼 있어야 검사가 의미 있다')
     await tab(revisit, '내 정보')
     await revisit.getByRole('button', { name: '암호화 백업·복원 열기' }).click()
     await revisit.getByLabel('백업 암호', { exact: true }).fill('test-passphrase-2026')
@@ -807,7 +850,7 @@ try {
     const manifest = JSON.parse(json)
     assert.equal(manifest.schema, 1)
     assert.deepEqual(Object.keys(manifest).sort(), ['createdAt', 'files', 'maps', 'name', 'schema'])
-    for (const word of ['celebrat', 'memories', 'firstRecord', 'dbj.']) assert.equal(json.includes(word), false, word)
+    for (const word of ['celebrat', 'memories', 'firstRecord', 'revisit', 'dbj.']) assert.equal(json.includes(word), false, word)
     await revisit.getByText('암호화 백업 파일을 만들었어요.', { exact: false }).waitFor()
   })
   await check('localStorage가 막힌 기기에서도 저장은 성공하고 첫 기록 축하는 한 번만, 오류 알림 없음 (AC-30)', async () => {
@@ -831,54 +874,37 @@ try {
     assert.deepEqual(errors, [])
     await blockedContext.close()
   })
-  await check('읽기는 되고 쓰기만 막힌 저장소에서도 닫은 카드는 숨고 완주 축하는 반복되지 않음 (AC-30·R-14·R-18)', async () => {
-    const quotaContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
-    await quotaContext.addInitScript(() => {
-      // 저장소에는 옛 값(어제 닫음, 완주 기록 없음)이 남아 있고, 이 두 키는 쓰기만 용량 초과로 실패한다.
-      const write = Storage.prototype.setItem
-      write.call(localStorage, 'dbj.memories-hidden-on', '2000-01-01')
-      write.call(localStorage, 'dbj.celebrations', JSON.stringify({ v: 1, firstRecord: true, lines: [] }))
-      Storage.prototype.setItem = function (key, value) {
-        if (key === 'dbj.memories-hidden-on' || key === 'dbj.celebrations')
-          throw new DOMException('용량이 부족해요', 'QuotaExceededError')
-        return write.call(this, key, value)
-      }
-    })
-    const quota = await pageFor(quotaContext)
-    assert.equal(await saveAt('용유', near, '쓰기 막힌 작년 오늘', quota), '저장했어요')
-    await tab(quota, '기록')
-    const card = quota.getByRole('region', { name: '지난 오늘의 발자취' })
-    await card.waitFor()
-    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
-    await card.waitFor({ state: 'detached' })
-    await tab(quota, '지도')
-    await tab(quota, '기록')
-    await quota.getByRole('heading', { name: '쓰기 막힌 작년 오늘', exact: true }).waitFor()
-    assert.equal(await card.count(), 0, '저장소의 옛 숨김 날짜가 오늘 닫은 값을 덮으면 안 된다')
-    for (const name of ['워터파크', '파라다이스시티', '합동청사', '장기주차장'])
-      assert.equal(await saveAt(name, other, `쓰기 막힌 ${name}`, quota), '저장했어요')
-    assert.equal(await saveAt('인천국제공항', other, '쓰기 막힌 마지막 역', quota), '자기부상 완주! 6역을 모두 다녀왔어요')
-    // 마지막 역 기록을 지웠다가 다시 남겨도, 이 실행에서 이미 축하했으니 다시 축하하지 않는다.
-    await quota.evaluate(async () => {
-      const { mutate } = await import('/src/local/storage.ts')
-      await mutate((state) => {
-        const map = state.maps[0]
-        map.records = map.records.filter((record) => record.place !== '쓰기 막힌 마지막 역')
-        map.revision++
-      })
-    })
-    assert.equal(await saveAt('인천국제공항', other, '쓰기 막힌 다시 마지막', quota), '저장했어요')
-    assert.equal(await quota.getByRole('alert').count(), 0)
+  await check('업데이트 전 기기 설정에 남은 축하·숨김 표시를 기록 저장소로 옮김 (§4.2)', async () => {
+    const legacyContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const legacy = await pageFor(legacyContext)
+    await saveAt('용유', near, '옮기기 작년 오늘', legacy)
+    // 이전 버전 기기: 상태에 revisit 칸이 없고, 표시는 기기 설정에 있다.
+    await stripRevisit(legacy)
+    await legacy.evaluate((day) => {
+      localStorage.setItem('dbj.celebrations', JSON.stringify({ v: 1, firstRecord: true, lines: ['line-sillim'] }))
+      localStorage.setItem('dbj.memories-hidden-on', day)
+    }, today)
+    await legacy.reload()
+    await tab(legacy, '기록')
+    await legacy.getByRole('heading', { name: '옮기기 작년 오늘', exact: true }).waitFor()
+    assert.equal(await legacy.getByRole('region', { name: '지난 오늘의 발자취' }).count(), 0, '옮긴 숨김 날짜가 적용돼야 한다')
+    assert.deepEqual(await marksOf(legacy), { celebrations: { v: 1, firstRecord: true, lines: ['line-sillim'] }, memoriesHiddenOn: today })
+    // 옮긴 뒤 저장한 표시는 기록 저장소에만 남는다. 기기 설정 값은 더 읽지 않는다.
+    await legacy.evaluate(() => localStorage.setItem('dbj.memories-hidden-on', '2000-01-01'))
+    await legacy.reload()
+    await tab(legacy, '기록')
+    await legacy.getByRole('heading', { name: '옮기기 작년 오늘', exact: true }).waitFor()
+    assert.equal(await legacy.getByRole('region', { name: '지난 오늘의 발자취' }).count(), 0)
     assert.deepEqual(errors, [])
-    await quotaContext.close()
+    await legacyContext.close()
   })
   await check('기록 2개 이상으로 업데이트한 기존 사용자는 기록을 모두 지우고 다시 남겨도 첫 기록 축하 없음 (R-18)', async () => {
     const oldContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
     const old = await pageFor(oldContext)
     await saveAt('용유', other, '업데이트 전 1', old)
     await saveAt('워터파크', other, '업데이트 전 2', old)
-    // 축하 기능이 없던 버전에서 쓰던 기기: 기록은 2개이고 축하 설정값은 없다.
-    await old.evaluate(() => localStorage.removeItem('dbj.celebrations'))
+    // 축하 기능이 없던 버전의 기기: 기록은 2개이고 축하 표시는 어디에도 없다.
+    await stripRevisit(old)
     await old.reload()
     await old.getByRole('navigation', { name: '주 메뉴' }).waitFor()
     await old.evaluate(async () => {
@@ -910,7 +936,7 @@ try {
     await night.clock.setFixedTime(new Date('2026-06-16T00:01:00+09:00'))
     await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
     await card.waitFor({ state: 'detached' })
-    assert.equal(await night.evaluate(() => localStorage.getItem('dbj.memories-hidden-on')), '2026-06-16')
+    await untilMarks(night, (marks) => marks.memoriesHiddenOn === '2026-06-16')
     await tab(night, '지도')
     await tab(night, '기록')
     await night.getByRole('heading', { name: '자정 뒤 그날', exact: true }).waitFor()
@@ -918,81 +944,29 @@ try {
     assert.deepEqual(errors, [])
     await nightContext.close()
   })
-  await check('실행 중 설정 읽기가 실패해도 닫은 카드는 숨고 완주 축하는 반복되지 않음 (R-14·R-19)', async () => {
-    const readContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
-    await readContext.addInitScript(() => {
-      // 정상으로 읽고 쓴 뒤, 같은 실행 중에 이 두 키의 읽기만 실패하게 만든다.
-      const read = Storage.prototype.getItem
-      Storage.prototype.getItem = function (key) {
-        if (window.failSettingReads && (key === 'dbj.memories-hidden-on' || key === 'dbj.celebrations'))
-          throw new DOMException('읽을 수 없어요', 'SecurityError')
-        return read.call(this, key)
-      }
-    })
-    const reader = await pageFor(readContext)
-    await saveAt('용유', near, '읽기 실패 작년 오늘', reader)
-    for (const name of ['워터파크', '파라다이스시티', '합동청사', '장기주차장'])
-      await saveAt(name, other, `읽기 실패 ${name}`, reader)
-    assert.equal(await saveAt('인천국제공항', other, '읽기 실패 마지막 역', reader), '자기부상 완주! 6역을 모두 다녀왔어요')
-    await tab(reader, '기록')
-    const card = reader.getByRole('region', { name: '지난 오늘의 발자취' })
-    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
-    await card.waitFor({ state: 'detached' })
-    await reader.evaluate(() => {
-      window.failSettingReads = true
-    })
-    await tab(reader, '지도')
-    await tab(reader, '기록')
-    await reader.getByRole('heading', { name: '읽기 실패 작년 오늘', exact: true }).waitFor()
-    assert.equal(await card.count(), 0, '읽기가 실패해도 오늘 닫은 카드는 다시 뜨면 안 된다')
-    await reader.evaluate(async () => {
-      const { mutate } = await import('/src/local/storage.ts')
-      await mutate((state) => {
-        const map = state.maps[0]
-        map.records = map.records.filter((record) => record.place !== '읽기 실패 마지막 역')
-        map.revision++
-      })
-    })
-    assert.equal(await saveAt('인천국제공항', other, '읽기 실패 다시 마지막', reader), '저장했어요')
-    assert.deepEqual(errors, [])
-    await readContext.close()
-  })
-  await check('두 탭의 축하 판정은 잠금으로 차례대로 — 다른 탭이 남긴 완주 표시를 덮지 않음 (R-19)', async () => {
-    const lockContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
-    const mine = await pageFor(lockContext)
+  await check('다른 탭이 남긴 완주 표시를 이 탭의 저장이 덮지 않음 (R-19)', async () => {
+    const twoContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const mine = await pageFor(twoContext)
     for (const name of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'])
-      await saveAt(name, other, `잠금 ${name}`, mine)
-    // 다른 탭이 자기 완주를 판정하는 중이라 축하 잠금을 쥐고 있다.
-    const otherTab = await lockContext.newPage()
+      await saveAt(name, other, `두 탭 ${name}`, mine)
+    // 다른 탭이 신림선 완주를 남긴다. 알림을 꺼서 이 탭의 화면 캐시는 그 표시를 모르는 채로 둔다.
+    const otherTab = await twoContext.newPage()
     await otherTab.goto(base)
     await otherTab.getByRole('navigation', { name: '주 메뉴' }).waitFor()
-    await otherTab.evaluate(
-      () =>
-        new Promise((held) => {
-          void navigator.locks.request('dbj.celebrations', () => {
-            held()
-            return new Promise((release) => {
-              window.releaseCelebrations = release
-            })
-          })
-        })
-    )
-    const saving = saveAt('인천국제공항', other, '잠금 마지막 역', mine)
-    await mine.getByRole('dialog').getByRole('heading', { name: '잠금 마지막 역', exact: true }).waitFor()
-    await mine.waitForTimeout(300)
-    assert.equal(await mine.locator('.local-toast').count(), 0, '잠금을 기다리는 동안 축하를 판정하면 안 된다')
-    // 다른 탭이 잠금 안에서 신림선 완주를 남기고 잠금을 푼다.
-    await otherTab.evaluate(() => {
-      const stored = JSON.parse(localStorage.getItem('dbj.celebrations'))
-      localStorage.setItem('dbj.celebrations', JSON.stringify({ ...stored, lines: [...stored.lines, 'line-sillim'] }))
-      window.releaseCelebrations()
+    await otherTab.evaluate(async () => {
+      BroadcastChannel.prototype.postMessage = () => {}
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        state.revisit.celebrations.lines.push('line-sillim')
+      })
     })
-    assert.equal(await saving, '자기부상 완주! 6역을 모두 다녀왔어요')
-    const lines = await mine.evaluate(() => JSON.parse(localStorage.getItem('dbj.celebrations')).lines)
+    await otherTab.close()
+    assert.equal(await saveAt('인천국제공항', other, '두 탭 마지막 역', mine), '자기부상 완주! 6역을 모두 다녀왔어요')
+    const { lines } = (await marksOf(mine)).celebrations
     assert.equal(lines.includes('line-sillim'), true, '다른 탭이 남긴 완주 표시가 남아야 한다')
     assert.equal(lines.length, 2)
     assert.deepEqual(errors, [])
-    await lockContext.close()
+    await twoContext.close()
   })
   await check('한 창에서 닫은 지난 오늘 카드는 다른 창에서도 바로 숨음 (R-14)', async () => {
     const twinContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })

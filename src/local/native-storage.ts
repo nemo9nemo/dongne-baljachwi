@@ -5,7 +5,7 @@ import {
 } from '@capacitor-community/sqlite'
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
-import { initialState, photoIds, safeId, type LocalState, type StoredPhoto } from './model'
+import { initialState, photoIds, safeId, upgradeState, type LocalState, type StoredPhoto } from './model'
 
 const sqlite = new SQLiteConnection(CapacitorSQLite)
 let connection: Promise<SQLiteDBConnection> | null = null
@@ -70,6 +70,8 @@ async function read(db: SQLiteDBConnection): Promise<LocalState> {
   const state = JSON.parse(row.value) as LocalState
   if (state.schema !== 1 || !Array.isArray(state.maps) || !state.maps.length)
     throw new Error('기기 DB의 버전을 확인해주세요. 기존 데이터를 삭제하지 마세요.')
+  // 맞춘 형식은 다음 쓰기 때 함께 저장된다. 그 전까지는 읽을 때마다 같은 값으로 다시 맞춘다.
+  upgradeState(state)
   return state
 }
 export function nativeReadState(): Promise<LocalState> {

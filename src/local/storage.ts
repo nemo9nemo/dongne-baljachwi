@@ -1,4 +1,4 @@
-import { initialState, photoIds, type LocalState, type StoredPhoto } from './model'
+import { initialState, photoIds, settleRevisitMarks, upgradeState, type LocalState, type StoredPhoto } from './model'
 import { isNativeDevice } from './platform'
 
 const DB_NAME = 'dongne-baljachwi-device-v1'
@@ -55,7 +55,8 @@ export async function loadState(): Promise<LocalState> {
     let state: LocalState
     request.onsuccess = () => {
       state = request.result ?? initialState()
-      if (!request.result) store.put(state, 'current')
+      // 형식을 맞춘 것은 버전을 올리지 않는다 — 기록 내용이 바뀐 게 아니다.
+      if (upgradeState(state) || !request.result) store.put(state, 'current')
     }
     transaction.oncomplete = () => {
       notify(state, false)
@@ -78,9 +79,15 @@ export function subscribe(listener: () => void): () => void {
 
 /** 상태·사진은 한 IDB 트랜잭션으로 확정된다. 다른 탭도 읽은 버전이 아닌 최신 상태에 작업한다. */
 export async function mutate(
-  change: (state: LocalState) => void,
+  requested: (state: LocalState) => void,
   photos: StoredPhoto[] = []
 ): Promise<LocalState> {
+  // 스펙 18 R-18: 기존 사용자 표시는 기록이 바뀌는 같은 트랜잭션에서 남긴다(복원·다른 탭 저장 포함).
+  const change = (state: LocalState) => {
+    upgradeState(state)
+    requested(state)
+    settleRevisitMarks(state)
+  }
   if (isNativeDevice) {
     const state = await (await import('./native-storage')).nativeMutate(change, photos)
     notify(state, true)

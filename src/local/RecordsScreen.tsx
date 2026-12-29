@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { stationByCode, stationLabel } from './catalog'
 import { localDateKey, memoriesOn } from './progress'
-import { hideMemoriesOn, memoriesHiddenOn, watchMemoriesHidden } from './revisit'
+import { hideMemoriesOn } from './revisit'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
 import { Photo, RecordRow } from './components'
@@ -15,12 +15,15 @@ const PAGE = 50
 export function RecordsScreen({
   readonly,
   records,
+  memoriesHiddenOn,
   onOpenRecord,
   onCreate
 }: {
   readonly: boolean
   /** 최신순으로 정렬된 현재 맵의 기록 */
   records: LocalRecord[]
+  /** 스펙 18 R-14: 지난 오늘 카드를 닫은 날짜(기기 단위, 기록 저장소에 있다) */
+  memoriesHiddenOn: string | null
   onOpenRecord: (id: string) => void
   onCreate: () => void
 }) {
@@ -47,7 +50,7 @@ export function RecordsScreen({
   const stations = new Set(records.map((record) => record.stationCode)).size
   return (
     <section className="local-records">
-      {!needle && <Memories records={records} onOpenRecord={onOpenRecord} />}
+      {!needle && <Memories records={records} hiddenOn={memoriesHiddenOn} onOpenRecord={onOpenRecord} />}
       <div className="local-records-tools">
         <label className="local-records-search">
           <span className="local-sr">기록 검색</span>
@@ -151,35 +154,33 @@ const MEMORY_PREVIEW = 3
  * 스펙 18 R-08~R-14: 지난 오늘의 발자취. 해당 기록이 없거나 오늘 숨겼으면 아무것도 그리지 않는다.
  * 오늘은 기기 로컬 날짜이고, 탭을 열 때(이 컴포넌트가 새로 그려질 때)와 앱이 다시 보일 때 다시 계산한다.
  */
-function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRecord: (id: string) => void }) {
+function Memories({
+  records,
+  hiddenOn,
+  onOpenRecord
+}: {
+  records: LocalRecord[]
+  hiddenOn: string | null
+  onOpenRecord: (id: string) => void
+}) {
   const [today, setToday] = useState(localDateKey),
-    [hidden, setHidden] = useState(() => memoriesHiddenOn(localDateKey())),
+    // 저장소 쓰기가 끝나기 전에도 바로 숨기려고, 이 화면에서 닫은 날짜를 따로 든다.
+    [closedOn, setClosedOn] = useState<string | null>(null),
     [expanded, setExpanded] = useState(false)
   const firstExtra = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState !== 'visible') return
-      const now = localDateKey()
-      setToday(now)
-      setHidden(memoriesHiddenOn(now))
+      if (document.visibilityState === 'visible') setToday(localDateKey())
     }
     document.addEventListener('visibilitychange', refresh)
-    // 다른 창에서 닫으면 이 창도 바로 숨긴다. 날짜는 지금 기기 날짜로 다시 본다.
-    const unwatch = watchMemoriesHidden(() => {
-      const now = localDateKey()
-      setToday(now)
-      setHidden(memoriesHiddenOn(now))
-    })
-    return () => {
-      document.removeEventListener('visibilitychange', refresh)
-      unwatch()
-    }
+    return () => document.removeEventListener('visibilitychange', refresh)
   }, [])
   useEffect(() => {
     if (expanded) firstExtra.current?.focus()
   }, [expanded])
   const memories = memoriesOn(records, today)
-  if (hidden || !memories.length) return null
+  // 다른 탭·창에서 닫으면 상태 변경 알림으로 hiddenOn이 바뀌어 함께 숨는다.
+  if (hiddenOn === today || closedOn === today || !memories.length) return null
   const shown = expanded ? memories : memories.slice(0, MEMORY_PREVIEW)
   return (
     <section className="local-memories" aria-labelledby="local-memories-title">
@@ -193,9 +194,10 @@ function Memories({ records, onOpenRecord }: { records: LocalRecord[]; onOpenRec
           onClick={() => {
             // R-14: 탭을 연 채 자정을 넘겼을 수 있으므로, 연 때가 아니라 누른 때의 날짜로 숨긴다.
             const now = localDateKey()
-            hideMemoriesOn(now)
             setToday(now)
-            setHidden(true)
+            setClosedOn(now)
+            // 표시 상태라 저장에 실패해도 이 화면에서는 숨긴 채 둔다. 기록에는 영향이 없다.
+            hideMemoriesOn(now).catch(() => undefined)
           }}
         >
           닫기

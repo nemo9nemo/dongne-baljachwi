@@ -89,6 +89,16 @@ export function parseCelebrations(value: unknown): Celebrations {
   return emptyCelebrations()
 }
 
+/** §4.2: 기록 저장소(LocalState.revisit)에 두는 기기 단위 표시. 백업·공유에는 들어가지 않는다. */
+export type RevisitMarks = { celebrations: Celebrations; memoriesHiddenOn: string | null }
+
+/** 저장소에서 읽은 값을 좁힌다. 칸이 아예 없으면(업데이트 전 상태) null — 옮기기가 필요하다는 뜻이다. */
+export function parseRevisitMarks(value: unknown): RevisitMarks | null {
+  if (typeof value !== 'object' || value === null || !('celebrations' in value)) return null
+  const hidden = 'memoriesHiddenOn' in value && typeof value.memoriesHiddenOn === 'string' ? value.memoriesHiddenOn : null
+  return { celebrations: parseCelebrations(value.celebrations), memoriesHiddenOn: hidden }
+}
+
 /**
  * R-18: 이미 내 기록이 2개 이상인 기기는 첫 기록 축하 대상이 아니다. 업데이트 뒤 기록을 모두 지우고 다시 남겨도
  * 뜨지 않도록, 그 사실을 처음 본 때 표시를 남긴다. 바꿀 것이 없으면 null.
