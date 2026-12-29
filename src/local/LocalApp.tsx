@@ -14,6 +14,7 @@ import { RecordDetail } from './RecordDetail'
 import { RecordEditor } from './RecordEditor'
 import { listenAndroidBack } from './back-button'
 import { BackupReminder } from './BackupReminder'
+import { hideMemoriesOn } from './revisit'
 import './local.css'
 
 const tabFromHash = (): Tab =>
@@ -41,7 +42,14 @@ function DeviceApp({ state }: { state: LocalState }) {
     [backupRequest, setBackupRequest] = useState(0)
   const [error, setError] = useState(''),
     [notice, setNotice] = useState<{ text: string; id: number } | null>(null),
-    [busy, setBusy] = useState(false)
+    [busy, setBusy] = useState(false),
+    // 스펙 18 R-14·§5: 기록 탭·검색·맵이 바뀌어도 이번 실행에서 닫은 카드는 숨긴 채 둔다(저장이 실패해도).
+    [memoriesClosedOn, setMemoriesClosedOn] = useState<string | null>(null)
+  const closeMemories = useCallback((today: string) => {
+    setMemoriesClosedOn(today)
+    // 표시 상태라 저장에 실패해도 기록에는 영향이 없다. 이 실행에서는 위 값으로 숨긴다.
+    hideMemoriesOn(today).catch(() => undefined)
+  }, [])
   const layersRef = useRef(layers),
     editorDirty = useRef(false),
     afterClose = useRef<(() => void) | null>(null)
@@ -268,6 +276,8 @@ function DeviceApp({ state }: { state: LocalState }) {
               readonly={readonly}
               records={sorted}
               memoriesHiddenOn={state.revisit.memoriesHiddenOn}
+              memoriesClosedOn={memoriesClosedOn}
+              onCloseMemories={closeMemories}
               onOpenRecord={openRecord}
               onCreate={() => create('')}
             />

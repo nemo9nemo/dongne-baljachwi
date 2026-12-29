@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { stationByCode, stationLabel } from './catalog'
 import { localDateKey, memoriesOn } from './progress'
-import { hideMemoriesOn } from './revisit'
 import type { LocalRecord } from './model'
 import { Button } from '../components/ui/button'
 import { Photo, RecordRow } from './components'
@@ -16,6 +15,8 @@ export function RecordsScreen({
   readonly,
   records,
   memoriesHiddenOn,
+  memoriesClosedOn,
+  onCloseMemories,
   onOpenRecord,
   onCreate
 }: {
@@ -24,6 +25,9 @@ export function RecordsScreen({
   records: LocalRecord[]
   /** 스펙 18 R-14: 지난 오늘 카드를 닫은 날짜(기기 단위, 기록 저장소에 있다) */
   memoriesHiddenOn: string | null
+  /** 이번 실행에서 닫은 날짜. 저장이 실패해도 앱을 끄기 전까지는 숨긴 채 둔다(§5). */
+  memoriesClosedOn: string | null
+  onCloseMemories: (today: string) => void
   onOpenRecord: (id: string) => void
   onCreate: () => void
 }) {
@@ -50,7 +54,15 @@ export function RecordsScreen({
   const stations = new Set(records.map((record) => record.stationCode)).size
   return (
     <section className="local-records">
-      {!needle && <Memories records={records} hiddenOn={memoriesHiddenOn} onOpenRecord={onOpenRecord} />}
+      {!needle && (
+        <Memories
+          records={records}
+          hiddenOn={memoriesHiddenOn}
+          closedOn={memoriesClosedOn}
+          onClose={onCloseMemories}
+          onOpenRecord={onOpenRecord}
+        />
+      )}
       <div className="local-records-tools">
         <label className="local-records-search">
           <span className="local-sr">기록 검색</span>
@@ -157,15 +169,17 @@ const MEMORY_PREVIEW = 3
 function Memories({
   records,
   hiddenOn,
+  closedOn,
+  onClose,
   onOpenRecord
 }: {
   records: LocalRecord[]
   hiddenOn: string | null
+  closedOn: string | null
+  onClose: (today: string) => void
   onOpenRecord: (id: string) => void
 }) {
   const [today, setToday] = useState(localDateKey),
-    // 저장소 쓰기가 끝나기 전에도 바로 숨기려고, 이 화면에서 닫은 날짜를 따로 든다.
-    [closedOn, setClosedOn] = useState<string | null>(null),
     [expanded, setExpanded] = useState(false)
   const firstExtra = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -197,9 +211,7 @@ function Memories({
             // R-14: 탭을 연 채 자정을 넘겼을 수 있으므로, 연 때가 아니라 누른 때의 날짜로 숨긴다.
             const now = localDateKey()
             setToday(now)
-            setClosedOn(now)
-            // 표시 상태라 저장에 실패해도 이 화면에서는 숨긴 채 둔다. 기록에는 영향이 없다.
-            hideMemoriesOn(now).catch(() => undefined)
+            onClose(now)
           }}
         >
           닫기

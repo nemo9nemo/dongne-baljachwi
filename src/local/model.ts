@@ -1,7 +1,14 @@
 import { stationByCode } from './catalog'
 import { todayKst } from '../lib/format-date'
 import { STORAGE_PREFIX } from '../lib/app-storage'
-import { emptyCelebrations, markExistingUser, parseCelebrations, parseRevisitMarks, type RevisitMarks } from './progress'
+import {
+  emptyCelebrations,
+  markExistingUser,
+  mergeLegacyMarks,
+  parseCelebrations,
+  parseRevisitMarks,
+  type RevisitMarks
+} from './progress'
 
 export const SCHEMA = 1
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024
@@ -97,23 +104,24 @@ export function initialState(): LocalState {
 
 /*
  * 스펙 18 §4.2: 이 칸이 생기기 전에는 표시를 기기 설정(localStorage)에 두었다. 칸이 없는 상태를 처음 읽을 때
- * 그 값을 한 번 가져온다. 설정을 못 읽으면 빈 값으로 시작한다(결과는 축하가 한 번 더 뜰 수 있는 정도다).
+ * 그 값을 가져온다. 키가 없는 것과 읽기가 실패한 것을 구분한다 — 실패했으면 null을 돌려주고, 옮기기를 미뤄 둔다.
  */
-function legacySetting(key: string): string | null {
+function legacyMarks(): RevisitMarks | null {
+  let rawCelebrations: string | null, hiddenOn: string | null
   try {
-    return window.localStorage.getItem(`${STORAGE_PREFIX}${key}`)
+    rawCelebrations = window.localStorage.getItem(`${STORAGE_PREFIX}celebrations`)
+    hiddenOn = window.localStorage.getItem(`${STORAGE_PREFIX}memories-hidden-on`)
   } catch {
     return null
   }
-}
-function legacyMarks(): RevisitMarks {
   let celebrations: unknown = null
   try {
-    celebrations = JSON.parse(legacySetting('celebrations') ?? 'null') as unknown
+    celebrations = JSON.parse(rawCelebrations ?? 'null') as unknown
   } catch {
+    // 형식이 틀린 값은 이전 버전에서도 빈 값으로 봤다.
     celebrations = null
   }
-  return { celebrations: parseCelebrations(celebrations), memoriesHiddenOn: legacySetting('memories-hidden-on') }
+  return { celebrations: parseCelebrations(celebrations), memoriesHiddenOn: hiddenOn }
 }
 
 /**
@@ -123,8 +131,14 @@ function legacyMarks(): RevisitMarks {
  */
 export function upgradeState(state: LocalState): boolean {
   const stored = parseRevisitMarks((state as { revisit?: unknown }).revisit)
-  const moved = !stored
-  state.revisit = stored ?? legacyMarks()
+  let moved = false
+  if (!stored || stored.legacyPending) {
+    const legacy = legacyMarks()
+    const base = stored ?? { celebrations: emptyCelebrations(), memoriesHiddenOn: null }
+    // 이전 값을 읽지 못했으면 지금까지의 표시로 계속하되, 나중에 읽히면 합치도록 표시를 남긴다.
+    state.revisit = legacy ? mergeLegacyMarks(base, legacy) : { ...base, legacyPending: true }
+    moved = !stored || !!legacy
+  } else state.revisit = stored
   return settleRevisitMarks(state) || moved
 }
 export function settleRevisitMarks(state: LocalState): boolean {

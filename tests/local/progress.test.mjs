@@ -11,7 +11,7 @@ function tsModuleUrl(path) {
   return `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 }
 const progressUrl = tsModuleUrl('../../src/local/progress.ts')
-const { groupStationSets, lineProgress, memoriesOn, localDateKey, decideCelebration, parseCelebrations, emptyCelebrations, markExistingUser } =
+const { groupStationSets, lineProgress, memoriesOn, localDateKey, decideCelebration, parseCelebrations, emptyCelebrations, markExistingUser, mergeLegacyMarks, parseRevisitMarks } =
   await import(progressUrl)
 
 const doc = JSON.parse(readFileSync(new URL('../../src/data/line-map/metro-seoul.json', import.meta.url), 'utf8'))
@@ -95,6 +95,18 @@ test('R-18: 기록 2개 이상인 기존 사용자는 미리 첫 기록 축하 �
   assert.equal(markExistingUser(emptyCelebrations(), 1), null)
   assert.equal(markExistingUser(emptyCelebrations(), 0), null)
   assert.equal(markExistingUser({ v: 1, firstRecord: true, lines: [] }, 9), null)
+})
+test('§4.2: 미룬 이전 설정 값은 이미 남은 표시와 합치고, 미룸 표시는 저장 형식에서 읽어 낸다', () => {
+  const stored = { celebrations: { v: 1, firstRecord: false, lines: ['line-2'] }, memoriesHiddenOn: '2026-12-29', legacyPending: true }
+  const legacy = { celebrations: { v: 1, firstRecord: true, lines: ['line-2', 'line-sillim'] }, memoriesHiddenOn: '2026-12-01' }
+  assert.deepEqual(mergeLegacyMarks(stored, legacy), {
+    celebrations: { v: 1, firstRecord: true, lines: ['line-2', 'line-sillim'] },
+    memoriesHiddenOn: '2026-12-29'
+  })
+  assert.equal(mergeLegacyMarks({ ...stored, memoriesHiddenOn: null }, legacy).memoriesHiddenOn, '2026-12-01')
+  assert.equal(parseRevisitMarks(stored).legacyPending, true)
+  assert.equal('legacyPending' in parseRevisitMarks({ ...stored, legacyPending: 'yes' }), false)
+  assert.equal(parseRevisitMarks({ memoriesHiddenOn: null }), null)
 })
 test('AC-25·29: 새로 완주한 묶음을 한 번만 축하하고, 축하한 묶음은 다시 띄우지 않는다', () => {
   const all = [...sets.get('line-sillim')]

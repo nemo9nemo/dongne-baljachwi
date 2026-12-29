@@ -90,13 +90,35 @@ export function parseCelebrations(value: unknown): Celebrations {
 }
 
 /** §4.2: 기록 저장소(LocalState.revisit)에 두는 기기 단위 표시. 백업·공유에는 들어가지 않는다. */
-export type RevisitMarks = { celebrations: Celebrations; memoriesHiddenOn: string | null }
+export type RevisitMarks = {
+  celebrations: Celebrations
+  memoriesHiddenOn: string | null
+  /** 이전 기기 설정 값을 아직 못 읽어 옮기기가 남았다. 읽을 수 있게 되면 합치고 지운다. */
+  legacyPending?: true
+}
 
 /** 저장소에서 읽은 값을 좁힌다. 칸이 아예 없으면(업데이트 전 상태) null — 옮기기가 필요하다는 뜻이다. */
 export function parseRevisitMarks(value: unknown): RevisitMarks | null {
   if (typeof value !== 'object' || value === null || !('celebrations' in value)) return null
   const hidden = 'memoriesHiddenOn' in value && typeof value.memoriesHiddenOn === 'string' ? value.memoriesHiddenOn : null
-  return { celebrations: parseCelebrations(value.celebrations), memoriesHiddenOn: hidden }
+  const marks: RevisitMarks = { celebrations: parseCelebrations(value.celebrations), memoriesHiddenOn: hidden }
+  if ('legacyPending' in value && value.legacyPending === true) marks.legacyPending = true
+  return marks
+}
+
+/**
+ * §4.2: 옮기기를 미뤘던 이전 설정 값을 이미 남은 표시와 합친다. 어느 쪽에서든 축하한 것은 축하한 것으로 본다
+ * (첫 기록은 논리합, 노선은 합집합). 숨김 날짜는 이미 남은 값이 있으면 그것을 쓴다(더 최근에 닫은 것이다).
+ */
+export function mergeLegacyMarks(stored: RevisitMarks, legacy: RevisitMarks): RevisitMarks {
+  return {
+    celebrations: {
+      v: 1,
+      firstRecord: stored.celebrations.firstRecord || legacy.celebrations.firstRecord,
+      lines: [...new Set([...stored.celebrations.lines, ...legacy.celebrations.lines])]
+    },
+    memoriesHiddenOn: stored.memoriesHiddenOn ?? legacy.memoriesHiddenOn
+  }
 }
 
 /**

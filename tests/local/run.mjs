@@ -953,6 +953,76 @@ try {
     assert.deepEqual(errors, [])
     await pairContext.close()
   })
+  await check('옮기기 때 이전 설정을 못 읽으면 미뤘다가, 읽을 수 있게 되면 이미 남은 표시와 합침 (§4.2)', async () => {
+    const lateContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    await lateContext.addInitScript(() => {
+      // 이 탭에서만 이전 설정(localStorage) 읽기가 실패하게 한다. sessionStorage는 같은 원형을 쓰므로 대상을 가린다.
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && read.call(sessionStorage, 'fail-legacy-read') && key.startsWith('dbj.'))
+          throw new DOMException('읽을 수 없어요', 'SecurityError')
+        return read.call(this, key)
+      }
+    })
+    const late = await pageFor(lateContext)
+    await saveAt('용유', other, '미룬 옮기기', late)
+    await stripRevisit(late)
+    await late.evaluate(() => {
+      localStorage.setItem('dbj.celebrations', JSON.stringify({ v: 1, firstRecord: true, lines: ['line-sillim'] }))
+      sessionStorage.setItem('fail-legacy-read', '1')
+    })
+    await late.reload()
+    await late.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await untilMarks(late, (marks) => marks.legacyPending === true && marks.celebrations.lines.length === 0)
+    // 그사이 이 기기에서 남긴 표시가 있어도, 나중에 이전 값과 합쳐진다.
+    await late.evaluate(async () => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        state.revisit.celebrations.lines.push('line-2')
+      })
+    })
+    await late.evaluate(() => sessionStorage.removeItem('fail-legacy-read'))
+    await late.reload()
+    await late.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await untilMarks(
+      late,
+      (marks) =>
+        !('legacyPending' in marks) &&
+        marks.celebrations.firstRecord === true &&
+        ['line-2', 'line-sillim'].every((id) => marks.celebrations.lines.includes(id))
+    )
+    assert.deepEqual(errors, [])
+    await lateContext.close()
+  })
+  await check('카드 닫기 저장이 실패해도 검색·탭 이동 뒤 이번 실행에서는 숨긴 채 (R-14·§5)', async () => {
+    const stuckContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    await stuckContext.addInitScript(() => {
+      if (sessionStorage.getItem('fail-idb-put'))
+        IDBObjectStore.prototype.put = function () {
+          throw new DOMException('용량이 부족해요', 'QuotaExceededError')
+        }
+    })
+    const stuck = await pageFor(stuckContext)
+    await saveAt('용유', near, '닫기 실패 작년 오늘', stuck)
+    await stuck.evaluate(() => sessionStorage.setItem('fail-idb-put', '1'))
+    await stuck.reload()
+    await tab(stuck, '기록')
+    const card = stuck.getByRole('region', { name: '지난 오늘의 발자취' })
+    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
+    const search = stuck.getByRole('textbox', { name: '기록 검색' })
+    await search.fill('닫기 실패')
+    await search.fill('')
+    await stuck.getByRole('heading', { name: '닫기 실패 작년 오늘', exact: true }).waitFor()
+    assert.equal(await card.count(), 0, '검색을 지운 뒤에도 닫은 카드는 숨어 있어야 한다')
+    await tab(stuck, '지도')
+    await tab(stuck, '기록')
+    await stuck.getByRole('heading', { name: '닫기 실패 작년 오늘', exact: true }).waitFor()
+    assert.equal(await card.count(), 0)
+    assert.equal((await marksOf(stuck)).memoriesHiddenOn, null, '저장은 실패한 상태여야 검사가 의미 있다')
+    assert.deepEqual(errors, [])
+    await stuckContext.close()
+  })
   await check('기록 2개 이상으로 업데이트한 기존 사용자는 기록을 모두 지우고 다시 남겨도 첫 기록 축하 없음 (R-18)', async () => {
     const oldContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
     const old = await pageFor(oldContext)
