@@ -597,6 +597,15 @@ try {
   })
   // 스펙 18: 새 기기에서 첫 기록·지난 오늘·노선 완주를 확인한다. 시계를 고정하면 알림 타이머가 함께
   // 흔들려서, 실제 오늘(한국 시간대 기기)을 기준으로 지난 해의 같은 날 기록을 만든다.
+  // 이 묶음은 몇 분 걸린다. 도중에 한국 시각 자정을 넘기면 준비한 "작년 오늘" 기록이 새 날짜와 어긋나므로,
+  // 자정 직전이면 넘긴 뒤 시작한다. 시계 고정은 이 묶음이 여는 모든 창에 걸어야 해서 기다리는 쪽을 골랐다.
+  const kst = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+  const [hh, mm, ss] = kst.format(new Date()).split(':').map(Number)
+  const untilMidnight = (24 * 3600 - (hh * 3600 + mm * 60 + ss)) * 1000
+  if (untilMidnight < 15 * 60 * 1000) {
+    console.log(`  한국 시각 자정까지 ${Math.ceil(untilMidnight / 60000)}분 — 자정을 넘긴 뒤 재방문 검사를 시작합니다`)
+    await new Promise((resolve) => setTimeout(resolve, untilMidnight + 5000))
+  }
   const revisitContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
   const revisit = await pageFor(revisitContext)
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
@@ -993,6 +1002,37 @@ try {
     )
     assert.deepEqual(errors, [])
     await lateContext.close()
+  })
+  await check('옮기기를 미룬 동안에는 이전 버전에서 축하한 노선을 다시 채워도 축하하지 않음 (§4.2·R-19)', async () => {
+    const pendingContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    await pendingContext.addInitScript(() => {
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && read.call(sessionStorage, 'fail-legacy-read') && key.startsWith('dbj.'))
+          throw new DOMException('읽을 수 없어요', 'SecurityError')
+        return read.call(this, key)
+      }
+    })
+    const pending = await pageFor(pendingContext)
+    for (const name of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'])
+      await saveAt(name, other, `미룬 ${name}`, pending)
+    // 이전 버전에서 자기부상 완주를 축하받은 뒤 마지막 역 기록을 지운 기기를 흉내 낸다.
+    await stripRevisit(pending)
+    await pending.evaluate(() => {
+      localStorage.setItem('dbj.celebrations', JSON.stringify({ v: 1, firstRecord: true, lines: ['line-maglev'] }))
+      sessionStorage.setItem('fail-legacy-read', '1')
+    })
+    await pending.reload()
+    await pending.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await untilMarks(pending, (marks) => marks.legacyPending === true)
+    assert.equal(await saveAt('인천국제공항', other, '미룬 마지막 역', pending), '저장했어요')
+    // 나중에 읽을 수 있게 되면 이전 완주 기록이 합쳐지고, 다시 채워도 축하하지 않는다.
+    await pending.evaluate(() => sessionStorage.removeItem('fail-legacy-read'))
+    await pending.reload()
+    await pending.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await untilMarks(pending, (marks) => !('legacyPending' in marks) && marks.celebrations.lines.includes('line-maglev'))
+    assert.deepEqual(errors, [])
+    await pendingContext.close()
   })
   await check('카드 닫기 저장이 실패해도 검색·탭 이동 뒤 이번 실행에서는 숨긴 채 (R-14·§5)', async () => {
     const stuckContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })

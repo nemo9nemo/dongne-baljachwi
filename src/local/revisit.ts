@@ -25,6 +25,9 @@ export function celebrateInTransaction(
   const map = state.maps.find((item) => item.id === mapId)
   // R-17: 읽기 전용 맵에는 저장 자체가 없지만 방어한다.
   if (!map || map.share?.role === 'guest') return null
+  // §4.2: 이전 버전 축하 기록을 아직 못 옮긴 동안에는 이미 축하한 노선인지 알 수 없다. 축하를 다시 띄우느니 건너뛴다.
+  // 미룬 상태는 이전 버전 사용자에게만 생기고, 저장 트랜잭션이 옮기기를 다시 시도한 뒤라 읽을 수 있으면 여기 오지 않는다.
+  if (state.revisit.legacyPending) return null
   const record = map.records.find((item) => item.id === recordId)
   const station = record && stationByCode.get(record.stationCode)
   const { text, next } = decideCelebration({
