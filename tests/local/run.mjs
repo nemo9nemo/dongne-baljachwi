@@ -722,10 +722,13 @@ try {
     await revisit.getByRole('dialog').getByRole('heading', { name: '작년 오늘 바다', exact: true }).waitFor()
     await revisit.goBack()
     await card.waitFor()
+    const versionBefore = await revisit.evaluate(async () => (await import('/src/local/storage.ts')).getState().version)
     await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
     await card.waitFor({ state: 'detached' })
     // 닫기는 기록 저장소 쓰기다. 확정된 뒤 다시 열어 남아 있는지 본다.
     await untilMarks(revisit, (marks) => marks.memoriesHiddenOn === today)
+    // 표시만 바뀌었으니 상태 버전(백업 알림·백업 완료 판정 기준)은 그대로다.
+    assert.equal(await revisit.evaluate(async () => (await import('/src/local/storage.ts')).getState().version), versionBefore)
     await revisit.reload()
     await tab(revisit, '기록')
     await revisit.getByRole('heading', { name: '작년 오늘 바다' }).waitFor()
@@ -897,6 +900,58 @@ try {
     assert.equal(await legacy.getByRole('region', { name: '지난 오늘의 발자취' }).count(), 0)
     assert.deepEqual(errors, [])
     await legacyContext.close()
+  })
+  await check('기록 저장소 쓰기만 실패해도 업데이트 전 상태로 앱을 열고 표시는 메모리에서 맞춤 (§4.2)', async () => {
+    const fullContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    await fullContext.addInitScript(() => {
+      // 읽기는 되고 기기 DB 쓰기만 용량 초과로 실패하는 기기를 흉내 낸다.
+      if (sessionStorage.getItem('fail-idb-put'))
+        IDBObjectStore.prototype.put = function () {
+          throw new DOMException('용량이 부족해요', 'QuotaExceededError')
+        }
+    })
+    const full = await pageFor(fullContext)
+    await saveAt('용유', other, '쓰기 실패 전 기록', full)
+    await stripRevisit(full)
+    await full.evaluate(() => {
+      localStorage.setItem('dbj.celebrations', JSON.stringify({ v: 1, firstRecord: true, lines: ['line-sillim'] }))
+      sessionStorage.setItem('fail-idb-put', '1')
+    })
+    await full.reload()
+    await tab(full, '기록')
+    await full.getByRole('heading', { name: '쓰기 실패 전 기록', exact: true }).waitFor()
+    assert.deepEqual((await marksOf(full)).celebrations, { v: 1, firstRecord: true, lines: ['line-sillim'] })
+    assert.equal(await full.getByRole('alert').count(), 0)
+    assert.deepEqual(errors, [])
+    await fullContext.close()
+  })
+  await check('두 창을 연 채 자정을 넘긴 뒤 한 창에서 닫으면 다른 창도 숨음 (R-14)', async () => {
+    const pairContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const pages = []
+    for (let index = 0; index < 2; index++) {
+      const page = await pairContext.newPage()
+      page.on('pageerror', (error) => errors.push(error.message))
+      page.on('dialog', (dialog) => void dialog.accept())
+      await page.clock.setFixedTime(new Date('2026-06-15T23:59:00+09:00'))
+      await page.goto(base)
+      await page.getByRole('heading', { name: '오늘의 발자취는 어디인가요' }).waitFor()
+      pages.push(page)
+    }
+    const [left, right] = pages
+    await saveAt('용유', '2025-06-15', '두 창 자정 전', left)
+    await saveAt('워터파크', '2025-06-16', '두 창 자정 뒤', left)
+    for (const page of pages) {
+      await tab(page, '기록')
+      await page.getByRole('region', { name: '지난 오늘의 발자취' }).getByRole('button', { name: /두 창 자정 전$/ }).waitFor()
+    }
+    for (const page of pages) await page.clock.setFixedTime(new Date('2026-06-16T00:01:00+09:00'))
+    await left
+      .getByRole('region', { name: '지난 오늘의 발자취' })
+      .getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true })
+      .click()
+    await right.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
+    assert.deepEqual(errors, [])
+    await pairContext.close()
   })
   await check('기록 2개 이상으로 업데이트한 기존 사용자는 기록을 모두 지우고 다시 남겨도 첫 기록 축하 없음 (R-18)', async () => {
     const oldContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })

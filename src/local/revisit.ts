@@ -44,10 +44,12 @@ export const memoriesHiddenOn = (state: LocalState, today: string) => state.revi
 
 /** R-14: 지난 오늘 카드를 오늘 하루 숨긴다. */
 export function hideMemoriesOn(today: string) {
-  return mutate((state) => {
-    // 표시 상태만 바뀌었으므로, 백업 뒤 바뀐 기록이 없던 상태라면 백업 알림이 다시 뜨지 않게 백업 버전도 따라간다.
-    // mutate가 이 함수 뒤에 버전을 하나 올린다.
-    if (state.backupVersion !== null && state.backupVersion === state.version) state.backupVersion = state.version + 1
-    state.revisit.memoriesHiddenOn = today
-  })
+  // 표시 상태만 바뀌므로 버전을 올리지 않는다. 백업 중이거나 백업 뒤여도 백업 알림·완료 판정이 흔들리지 않는다.
+  return mutate(
+    (state) => {
+      state.revisit.memoriesHiddenOn = today
+    },
+    [],
+    { keepVersion: true }
+  )
 }

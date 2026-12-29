@@ -175,6 +175,8 @@ function Memories({
     document.addEventListener('visibilitychange', refresh)
     return () => document.removeEventListener('visibilitychange', refresh)
   }, [])
+  // 다른 창에서 닫아 숨김 날짜가 바뀌면, 이 창이 자정을 넘겨 열려 있었을 수 있으니 오늘을 다시 계산한다.
+  useEffect(() => setToday(localDateKey()), [hiddenOn])
   useEffect(() => {
     if (expanded) firstExtra.current?.focus()
   }, [expanded])

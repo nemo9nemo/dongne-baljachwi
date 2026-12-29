@@ -52,19 +52,41 @@ export async function loadState(): Promise<LocalState> {
     const transaction = db.transaction('state', 'readwrite')
     const store = transaction.objectStore('state')
     const request = store.get('current')
-    let state: LocalState
+    let state: LocalState,
+      upgraded = false
     request.onsuccess = () => {
       state = request.result ?? initialState()
-      // 형식을 맞춘 것은 버전을 올리지 않는다 — 기록 내용이 바뀐 게 아니다.
-      if (upgradeState(state) || !request.result) store.put(state, 'current')
+      upgraded = upgradeState(state)
+      if (!request.result) store.put(state, 'current')
     }
     transaction.oncomplete = () => {
       notify(state, false)
       resolve(state)
+      // 스펙 18 §4.2: 맞춘 형식은 따로 저장한다. 읽기와 한 트랜잭션에서 쓰면, 쓰기만 실패하는 기기(용량 초과)에서
+      // 읽은 기록까지 못 열게 된다. 실패하면 다음 쓰기 트랜잭션이 최신 상태를 다시 읽어 맞춘다.
+      if (upgraded) persistUpgrade(db)
     }
     transaction.onabort = () =>
       reject(new Error('저장소를 읽지 못했어요. 데이터를 삭제하지 말고 다시 시도해주세요.'))
   })
+}
+function persistUpgrade(db: IDBDatabase) {
+  try {
+    const transaction = db.transaction('state', 'readwrite')
+    const store = transaction.objectStore('state')
+    const request = store.get('current')
+    request.onsuccess = () => {
+      // 그사이 다른 탭이 저장했을 수 있으므로 최신 값을 다시 맞춰, 바뀐 것이 있을 때만 쓴다. 버전은 그대로 둔다.
+      const latest: unknown = request.result
+      try {
+        if (latest && upgradeState(latest as LocalState)) store.put(latest, 'current')
+      } catch {
+        /* 아래와 같은 이유로 무시한다. 이벤트 처리 안의 예외는 바깥 try로 잡히지 않는다. */
+      }
+    }
+  } catch {
+    /* 표시 상태 형식 맞추기라, 못 써도 앱은 메모리에서 맞춘 상태로 계속한다. */
+  }
 }
 export function getState(): LocalState {
   if (!cached) throw new Error('저장소를 준비하고 있어요.')
@@ -78,9 +100,14 @@ export function subscribe(listener: () => void): () => void {
 }
 
 /** 상태·사진은 한 IDB 트랜잭션으로 확정된다. 다른 탭도 읽은 버전이 아닌 최신 상태에 작업한다. */
+/**
+ * `keepVersion`: 기록·사진은 그대로이고 표시 상태만 바꾸는 쓰기(스펙 18 R-14 카드 닫기). 버전은 백업 알림·백업 완료
+ * 판정의 기준이라, 이런 쓰기가 버전을 올리면 기록이 그대로인데 백업 알림이 다시 뜬다.
+ */
 export async function mutate(
   requested: (state: LocalState) => void,
-  photos: StoredPhoto[] = []
+  photos: StoredPhoto[] = [],
+  { keepVersion = false }: { keepVersion?: boolean } = {}
 ): Promise<LocalState> {
   // 스펙 18 R-18: 기존 사용자 표시는 기록이 바뀌는 같은 트랜잭션에서 남긴다(복원·다른 탭 저장 포함).
   const change = (state: LocalState) => {
@@ -89,7 +116,7 @@ export async function mutate(
     settleRevisitMarks(state)
   }
   if (isNativeDevice) {
-    const state = await (await import('./native-storage')).nativeMutate(change, photos)
+    const state = await (await import('./native-storage')).nativeMutate(change, photos, keepVersion)
     notify(state, true)
     return state
   }
@@ -104,7 +131,7 @@ export async function mutate(
         state = request.result ?? initialState()
         const oldPhotos = photoIds(state)
         change(state)
-        state.version++
+        if (!keepVersion) state.version++
         const keep = photoIds(state),
           blobs = transaction.objectStore('photos')
         for (const photo of photos) if (keep.has(photo.id)) blobs.put(photo)
