@@ -75,14 +75,23 @@ function persistUpgrade(db: IDBDatabase) {
     const transaction = db.transaction('state', 'readwrite')
     const store = transaction.objectStore('state')
     const request = store.get('current')
+    let written: LocalState | null = null
     request.onsuccess = () => {
       // 그사이 다른 탭이 저장했을 수 있으므로 최신 값을 다시 맞춰, 바뀐 것이 있을 때만 쓴다. 버전은 그대로 둔다.
-      const latest: unknown = request.result
+      const latest = request.result as LocalState | undefined
       try {
-        if (latest && upgradeState(latest as LocalState)) store.put(latest, 'current')
+        if (latest && upgradeState(latest)) {
+          store.put(latest, 'current')
+          written = latest
+        }
       } catch {
         /* 아래와 같은 이유로 무시한다. 이벤트 처리 안의 예외는 바깥 try로 잡히지 않는다. */
       }
+    }
+    // 첫 읽기 때 못 옮긴 이전 표시(예: 오늘 닫은 카드)가 이 쓰기에서 합쳐졌을 수 있다. 확정된 값을 열린 화면에도 전한다.
+    // 다른 탭은 각자 읽을 때 같은 옮기기를 하므로 알리지 않는다.
+    transaction.oncomplete = () => {
+      if (written) notify(written, false)
     }
   } catch {
     /* 표시 상태 형식 맞추기라, 못 써도 앱은 메모리에서 맞춘 상태로 계속한다. */

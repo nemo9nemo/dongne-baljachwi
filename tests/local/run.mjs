@@ -595,20 +595,17 @@ try {
     await page.close()
     assert.deepEqual(errors, [])
   })
-  // 스펙 18: 새 기기에서 첫 기록·지난 오늘·노선 완주를 확인한다. 시계를 고정하면 알림 타이머가 함께
-  // 흔들려서, 실제 오늘(한국 시간대 기기)을 기준으로 지난 해의 같은 날 기록을 만든다.
-  // 이 묶음은 몇 분 걸린다. 도중에 한국 시각 자정을 넘기면 준비한 "작년 오늘" 기록이 새 날짜와 어긋나므로,
-  // 자정 직전이면 넘긴 뒤 시작한다. 시계 고정은 이 묶음이 여는 모든 창에 걸어야 해서 기다리는 쪽을 골랐다.
-  const kst = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-  const [hh, mm, ss] = kst.format(new Date()).split(':').map(Number)
-  const untilMidnight = (24 * 3600 - (hh * 3600 + mm * 60 + ss)) * 1000
-  if (untilMidnight < 15 * 60 * 1000) {
-    console.log(`  한국 시각 자정까지 ${Math.ceil(untilMidnight / 60000)}분 — 자정을 넘긴 뒤 재방문 검사를 시작합니다`)
-    await new Promise((resolve) => setTimeout(resolve, untilMidnight + 5000))
-  }
-  const revisitContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
-  const revisit = await pageFor(revisitContext)
+  // 스펙 18: 새 기기에서 첫 기록·지난 오늘·노선 완주를 확인한다.
+  // 이 묶음이 여는 모든 창의 날짜를 같은 한국 시각 정오로 고정한다. 검사 도중 실제 자정을 넘겨도 준비한 "작년 오늘"
+  // 기록이 어긋나지 않는다. setFixedTime은 날짜만 고정하고 타이머는 그대로 돌려 알림 시간 처리는 흔들리지 않는다.
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date())
+  async function revisitContextOf() {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    await context.clock.setFixedTime(new Date(`${today}T12:00:00+09:00`))
+    return context
+  }
+  const revisitContext = await revisitContextOf()
+  const revisit = await pageFor(revisitContext)
   const year = Number(today.slice(0, 4)), monthDay = today.slice(5)
   // 오늘이 2월 29일이면 1·3년 전에는 같은 날이 없으므로 윤년인 4·8년 전을 쓴다.
   const [nearAgo, farAgo] = monthDay === '02-29' ? [4, 8] : [1, 3]
@@ -866,7 +863,7 @@ try {
     await revisit.getByText('암호화 백업 파일을 만들었어요.', { exact: false }).waitFor()
   })
   await check('localStorage가 막힌 기기에서도 저장은 성공하고 첫 기록 축하는 한 번만, 오류 알림 없음 (AC-30)', async () => {
-    const blockedContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const blockedContext = await revisitContextOf()
     await blockedContext.addInitScript(() => {
       const blocked = () => {
         throw new DOMException('저장소를 쓸 수 없어요', 'SecurityError')
@@ -887,7 +884,7 @@ try {
     await blockedContext.close()
   })
   await check('업데이트 전 기기 설정에 남은 축하·숨김 표시를 기록 저장소로 옮김 (§4.2)', async () => {
-    const legacyContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const legacyContext = await revisitContextOf()
     const legacy = await pageFor(legacyContext)
     await saveAt('용유', near, '옮기기 작년 오늘', legacy)
     // 이전 버전 기기: 상태에 revisit 칸이 없고, 표시는 기기 설정에 있다.
@@ -911,7 +908,7 @@ try {
     await legacyContext.close()
   })
   await check('기록 저장소 쓰기만 실패해도 업데이트 전 상태로 앱을 열고 표시는 메모리에서 맞춤 (§4.2)', async () => {
-    const fullContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const fullContext = await revisitContextOf()
     await fullContext.addInitScript(() => {
       // 읽기는 되고 기기 DB 쓰기만 용량 초과로 실패하는 기기를 흉내 낸다.
       if (sessionStorage.getItem('fail-idb-put'))
@@ -935,7 +932,7 @@ try {
     await fullContext.close()
   })
   await check('두 창을 연 채 자정을 넘긴 뒤 한 창에서 닫으면 다른 창도 숨음 (R-14)', async () => {
-    const pairContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const pairContext = await revisitContextOf()
     const pages = []
     for (let index = 0; index < 2; index++) {
       const page = await pairContext.newPage()
@@ -963,7 +960,7 @@ try {
     await pairContext.close()
   })
   await check('옮기기 때 이전 설정을 못 읽으면 미뤘다가, 읽을 수 있게 되면 이미 남은 표시와 합침 (§4.2)', async () => {
-    const lateContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const lateContext = await revisitContextOf()
     await lateContext.addInitScript(() => {
       // 이 탭에서만 이전 설정(localStorage) 읽기가 실패하게 한다. sessionStorage는 같은 원형을 쓰므로 대상을 가린다.
       const read = Storage.prototype.getItem
@@ -1004,7 +1001,7 @@ try {
     await lateContext.close()
   })
   await check('옮기기를 미룬 동안에는 이전 버전에서 축하한 노선을 다시 채워도 축하하지 않음 (§4.2·R-19)', async () => {
-    const pendingContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const pendingContext = await revisitContextOf()
     await pendingContext.addInitScript(() => {
       const read = Storage.prototype.getItem
       Storage.prototype.getItem = function (key) {
@@ -1034,8 +1031,37 @@ try {
     assert.deepEqual(errors, [])
     await pendingContext.close()
   })
+  await check('첫 읽기 때만 이전 설정을 못 읽어도, 바로 뒤 옮기기에서 합친 숨김 날짜가 열린 화면에 반영됨 (§4.2·R-14)', async () => {
+    const flakyContext = await revisitContextOf()
+    await flakyContext.addInitScript(() => {
+      // 표시한 다음 한 번만 이전 설정 읽기가 실패한다(읽기는 실패, 이어지는 옮기기 저장의 읽기는 성공).
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && window.failLegacyOnce && key.startsWith('dbj.celebrations')) {
+          window.failLegacyOnce = false
+          throw new DOMException('읽을 수 없어요', 'SecurityError')
+        }
+        return read.call(this, key)
+      }
+    })
+    const flaky = await pageFor(flakyContext)
+    await saveAt('용유', near, '늦게 옮긴 숨김', flaky)
+    await tab(flaky, '기록')
+    await flaky.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor()
+    // 이전 버전 상태를 흉내 낸 뒤, 개발 서버의 StrictMode가 읽기를 두 번 부르지 않도록 열린 화면에서 한 번만 다시 읽는다.
+    await stripRevisit(flaky)
+    await flaky.evaluate(async (day) => {
+      localStorage.setItem('dbj.memories-hidden-on', day)
+      window.failLegacyOnce = true
+      await (await import('/src/local/storage.ts')).loadState()
+    }, today)
+    await untilMarks(flaky, (marks) => marks.memoriesHiddenOn === today && !('legacyPending' in marks))
+    await flaky.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
+    assert.deepEqual(errors, [])
+    await flakyContext.close()
+  })
   await check('카드 닫기 저장이 실패해도 검색·탭 이동 뒤 이번 실행에서는 숨긴 채 (R-14·§5)', async () => {
-    const stuckContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const stuckContext = await revisitContextOf()
     await stuckContext.addInitScript(() => {
       if (sessionStorage.getItem('fail-idb-put'))
         IDBObjectStore.prototype.put = function () {
@@ -1064,7 +1090,7 @@ try {
     await stuckContext.close()
   })
   await check('기록 2개 이상으로 업데이트한 기존 사용자는 기록을 모두 지우고 다시 남겨도 첫 기록 축하 없음 (R-18)', async () => {
-    const oldContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const oldContext = await revisitContextOf()
     const old = await pageFor(oldContext)
     await saveAt('용유', other, '업데이트 전 1', old)
     await saveAt('워터파크', other, '업데이트 전 2', old)
@@ -1084,7 +1110,7 @@ try {
     await oldContext.close()
   })
   await check('기록 탭을 연 채 자정을 넘긴 뒤 닫으면 새 날짜로 숨김 (R-14)', async () => {
-    const nightContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const nightContext = await revisitContextOf()
     // 날짜만 고정하고 타이머는 그대로 둔다. pageFor보다 먼저 시계를 걸어야 첫 화면부터 그 날짜다.
     const night = await nightContext.newPage()
     night.on('pageerror', (error) => errors.push(error.message))
@@ -1110,7 +1136,7 @@ try {
     await nightContext.close()
   })
   await check('다른 탭이 남긴 완주 표시를 이 탭의 저장이 덮지 않음 (R-19)', async () => {
-    const twoContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const twoContext = await revisitContextOf()
     const mine = await pageFor(twoContext)
     for (const name of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'])
       await saveAt(name, other, `두 탭 ${name}`, mine)
@@ -1134,7 +1160,7 @@ try {
     await twoContext.close()
   })
   await check('한 창에서 닫은 지난 오늘 카드는 다른 창에서도 바로 숨음 (R-14)', async () => {
-    const twinContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const twinContext = await revisitContextOf()
     const left = await pageFor(twinContext)
     await saveAt('용유', near, '두 창 작년 오늘', left)
     const right = await pageFor(twinContext)
@@ -1151,7 +1177,7 @@ try {
     await twinContext.close()
   })
   await check('다른 탭이 마지막 역을 채운 뒤 이 탭에서 기존 기록만 고치면 완주 축하 없음 (R-19)', async () => {
-    const raceContext = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Asia/Seoul' })
+    const raceContext = await revisitContextOf()
     const first = await pageFor(raceContext)
     for (const [index, name] of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'].entries())
       await saveAt(name, other, `경쟁 ${index + 1}`, first)
