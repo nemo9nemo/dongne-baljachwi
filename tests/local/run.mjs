@@ -608,6 +608,20 @@ try {
   }
   const revisitContext = await revisitContextOf()
   const revisit = await pageFor(revisitContext)
+  // 스펙 18: 기대 역 수와 방문할 역은 노선 데이터에서 구한다. 자기부상에 역이 늘어도 검사가 따라간다.
+  // 첫 역(용유)과 마지막 역(인천국제공항)은 검사 흐름이 이름으로 쓰고, 나머지는 데이터 순서대로 채운다.
+  const maglev = await revisit.evaluate(async () => {
+    const { catalog, lineGroupsOf } = await import('/src/local/catalog.ts')
+    return catalog
+      .filter((station) => lineGroupsOf(station.lineCodes).some((group) => group.id === 'line-maglev'))
+      // 원천 이름에는 '역'이 붙어 있기도 하다. 검색·저장 도우미는 '역' 없는 이름을 쓴다.
+      .map((station) => ({ code: station.code, name: station.name.replace(/역$/, '') }))
+  })
+  const maglevTotal = maglev.length
+  const maglevLast = maglev.find((station) => station.name === '인천국제공항')
+  assert(maglevLast && maglev.some((station) => station.name === '용유'), '자기부상 첫·마지막 역이 노선 데이터에 있어야 한다')
+  /** 마지막 역을 뺀 자기부상 역 이름(용유가 먼저). */
+  const maglevBeforeLast = ['용유', ...maglev.map((station) => station.name).filter((name) => name !== '용유' && name !== '인천국제공항')]
   const year = Number(today.slice(0, 4)), monthDay = today.slice(5)
   // 오늘이 2월 29일이면 1·3년 전에는 같은 날이 없으므로 윤년인 4·8년 전을 쓴다.
   const [nearAgo, farAgo] = monthDay === '02-29' ? [4, 8] : [1, 3]
@@ -678,7 +692,7 @@ try {
     await page.emulateMedia({ colorScheme: 'light' })
   }
   await check('첫 기록은 축하 문구로, 두 번째부터는 저장했어요 (AC-22)', async () => {
-    assert.match(await saveAt('용유', near, '작년 오늘 바다'), /^첫 발자취를 남겼어요 · 자기부상 1\/6역$/)
+    assert.match(await saveAt('용유', near, '작년 오늘 바다'), new RegExp(`^첫 발자취를 남겼어요 · 자기부상 1/${maglevTotal}역$`))
     assert.equal(await saveAt('워터파크', far, '삼 년 전 오늘'), '저장했어요')
     assert.equal((await marksOf(revisit)).celebrations.firstRecord, true)
   })
@@ -759,18 +773,19 @@ try {
     await untilMarks(revisit, (marks) => marks.memoriesHiddenOn === today)
   })
   await check('노선을 다 채우면 완주 축하 한 번, 칩·상단 숫자·내 정보에 진척 반영 (AC-07·08·10·25·33·34)', async () => {
-    assert.equal(await saveAt('합동청사', other, '넷째 역'), '저장했어요')
-    assert.equal(await saveAt('장기주차장', other, '다섯째 역'), '저장했어요')
-    assert.equal(await saveAt('인천국제공항', other, '마지막 역'), '자기부상 완주! 6역을 모두 다녀왔어요')
+    // 앞 검사가 용유·워터파크·파라다이스시티를 채웠다. 남은 역을 마지막 역 앞까지 채운다.
+    for (const [index, name] of maglevBeforeLast.filter((name) => !['용유', '워터파크', '파라다이스시티'].includes(name)).entries())
+      assert.equal(await saveAt(name, other, `${index + 4}번째 역`), '저장했어요')
+    assert.equal(await saveAt('인천국제공항', other, '마지막 역'), `자기부상 완주! ${maglevTotal}역을 모두 다녀왔어요`)
     assert.equal(await saveAt('인천국제공항', other, '다시 공항'), '저장했어요')
     // 환승역 하나는 지나는 노선마다 1역씩 센다(R-03).
     assert.equal(await saveAt('홍대입구', other, '환승역'), '저장했어요')
     await tab(revisit, '지도')
     const chips = revisit.getByRole('group', { name: '노선 선택' })
     await chips.getByRole('button', { name: '자기부상, 완주', exact: true }).click()
-    // AC-34 (§6): 접근성 트리에는 보이는 "6/6역 · 자기부상 완주" 대신 문장 하나만 남는다.
+    // AC-34 (§6): 접근성 트리에는 보이는 "N/N역 · 자기부상 완주" 대신 문장 하나만 남는다.
     const count = revisit.locator('.local-map-count')
-    assert.equal(await count.ariaSnapshot(), '- paragraph: 6역 중 6역, 자기부상 완주')
+    assert.equal(await count.ariaSnapshot(), `- paragraph: ${maglevTotal}역 중 ${maglevTotal}역, 자기부상 완주`)
     assert.deepEqual(
       await count.evaluate((node) => [...node.children].map((child) => child.classList.contains('local-sr') || child.getAttribute('aria-hidden') === 'true')),
       [true, true, true, true]
@@ -784,7 +799,7 @@ try {
           .join('')
           .replace(/\s+/g, '')
       )
-    assert.equal(await countText(), '6/6역·자기부상완주')
+    assert.equal(await countText(), `${maglevTotal}/${maglevTotal}역·자기부상완주`)
     // AC-33: 완주 체크가 붙은 선택 칩이 있어도 칩 줄 높이는 칩 하나 높이 그대로이고 넘치지 않는다.
     await eachLayout(revisit, async (where) => {
       const heights = await chips.evaluate((row) => [row.getBoundingClientRect().height, ...[...row.querySelectorAll('button')].map((b) => b.getBoundingClientRect().height)])
@@ -797,7 +812,7 @@ try {
     assert.match(await countText(), /^7곳·노선도/)
     await tab(revisit, '내 정보')
     const section = revisit.getByRole('region', { name: '노선별 진척' })
-    await section.getByRole('listitem', { name: '자기부상, 6역 중 6역, 완주' }).waitFor()
+    await section.getByRole('listitem', { name: `자기부상, ${maglevTotal}역 중 ${maglevTotal}역, 완주` }).waitFor()
     const rows = await section.getByRole('listitem').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label').split(',')[0]))
     assert.deepEqual(rows, ['2호선', '경의중앙', '공항철도', '자기부상'])
     await section.getByText(/^아직 안 가 본 노선 \d+개$/).waitFor()
@@ -1045,7 +1060,7 @@ try {
       }
     })
     const pending = await pageFor(pendingContext)
-    for (const name of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'])
+    for (const name of maglevBeforeLast)
       await saveAt(name, other, `미룬 ${name}`, pending)
     // 이전 버전에서 자기부상 완주를 축하받은 뒤 마지막 역 기록을 지운 기기를 흉내 낸다.
     await stripRevisit(pending)
@@ -1064,6 +1079,55 @@ try {
     await untilMarks(pending, (marks) => !('legacyPending' in marks) && marks.celebrations.lines.includes('line-maglev'))
     assert.deepEqual(errors, [])
     await pendingContext.close()
+  })
+  await check('첫 로드에서 읽은 이전 표시는, 이어지는 옮기기 저장에서 읽기가 실패해도 그대로 옮김 (§4.2·R-14)', async () => {
+    const laterContext = await revisitContextOf()
+    await laterContext.addInitScript(() => {
+      // 표시한 뒤 첫 읽기는 성공하고, 그다음 읽기부터 실패한다.
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && window.legacyReadsLeft !== undefined && key.startsWith('dbj.celebrations')) {
+          if (window.legacyReadsLeft === 0) throw new DOMException('읽을 수 없어요', 'SecurityError')
+          window.legacyReadsLeft--
+        }
+        return read.call(this, key)
+      }
+    })
+    const later = await pageFor(laterContext)
+    await saveAt('용유', near, '먼저 읽은 숨김', later)
+    await tab(later, '기록')
+    await later.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor()
+    await stripRevisit(later)
+    // 개발 서버의 StrictMode가 읽기를 두 번 부르지 않도록 열린 화면에서 한 번만 다시 읽는다.
+    await later.evaluate(async (day) => {
+      localStorage.setItem('dbj.memories-hidden-on', day)
+      window.legacyReadsLeft = 1
+      await (await import('/src/local/storage.ts')).loadState()
+    }, today)
+    // 옮기기 저장이 끝나 기기 DB에 칸이 생길 때까지 기다린 뒤 화면 상태를 본다.
+    for (let tries = 0; ; tries++) {
+      const stored = await later.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const request = indexedDB.open('dongne-baljachwi-device-v1')
+            request.onsuccess = () => {
+              const read = request.result.transaction('state').objectStore('state').get('current')
+              read.onsuccess = () => resolve(read.result.revisit ?? null)
+            }
+          })
+      )
+      if (stored) {
+        assert.equal(stored.memoriesHiddenOn, today, '기기 DB에 읽어 둔 숨김 날짜가 남아야 한다')
+        break
+      }
+      assert(tries < 50, '옮기기 저장이 끝나지 않음')
+      await later.waitForTimeout(100)
+    }
+    await later.waitForTimeout(300)
+    assert.equal((await marksOf(later)).memoriesHiddenOn, today)
+    await later.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
+    assert.deepEqual(errors, [])
+    await laterContext.close()
   })
   await check('첫 읽기 때만 이전 설정을 못 읽어도, 바로 뒤 옮기기에서 합친 숨김 날짜가 열린 화면에 반영됨 (§4.2·R-14)', async () => {
     const flakyContext = await revisitContextOf()
@@ -1139,7 +1203,7 @@ try {
         state.maps[0].revision++
       })
     })
-    assert.equal(await saveAt('합동청사', other, '다시 처음', old), '저장했어요')
+    assert.equal(await saveAt(maglevBeforeLast.at(-1), other, '다시 처음', old), '저장했어요')
     assert.deepEqual(errors, [])
     await oldContext.close()
   })
@@ -1172,7 +1236,7 @@ try {
   await check('다른 탭이 남긴 완주 표시를 이 탭의 저장이 덮지 않음 (R-19)', async () => {
     const twoContext = await revisitContextOf()
     const mine = await pageFor(twoContext)
-    for (const name of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'])
+    for (const name of maglevBeforeLast)
       await saveAt(name, other, `두 탭 ${name}`, mine)
     // 다른 탭이 신림선 완주를 남긴다. 알림을 꺼서 이 탭의 화면 캐시는 그 표시를 모르는 채로 둔다.
     const otherTab = await twoContext.newPage()
@@ -1186,7 +1250,7 @@ try {
       })
     })
     await otherTab.close()
-    assert.equal(await saveAt('인천국제공항', other, '두 탭 마지막 역', mine), '자기부상 완주! 6역을 모두 다녀왔어요')
+    assert.equal(await saveAt('인천국제공항', other, '두 탭 마지막 역', mine), `자기부상 완주! ${maglevTotal}역을 모두 다녀왔어요`)
     const { lines } = (await marksOf(mine)).celebrations
     assert.equal(lines.includes('line-sillim'), true, '다른 탭이 남긴 완주 표시가 남아야 한다')
     assert.equal(lines.length, 2)
@@ -1213,23 +1277,23 @@ try {
   await check('다른 탭이 마지막 역을 채운 뒤 이 탭에서 기존 기록만 고치면 완주 축하 없음 (R-19)', async () => {
     const raceContext = await revisitContextOf()
     const first = await pageFor(raceContext)
-    for (const [index, name] of ['용유', '워터파크', '파라다이스시티', '합동청사', '장기주차장'].entries())
+    for (const [index, name] of maglevBeforeLast.entries())
       await saveAt(name, other, `경쟁 ${index + 1}`, first)
     // 다른 탭이 백업 복원처럼 마지막 역을 채운다. 알림(BroadcastChannel)이 이 탭에 닿기 전 상태를 만들려고
-    // 그 탭의 알림만 끈다. 이 탭의 화면 캐시는 5/6역인 채로 남는다.
+    // 그 탭의 알림만 끈다. 이 탭의 화면 캐시는 마지막 역만 빠진 채로 남는다.
     const second = await raceContext.newPage()
     await second.goto(base)
     await second.getByRole('navigation', { name: '주 메뉴' }).waitFor()
-    await second.evaluate(async () => {
+    await second.evaluate(async (lastCode) => {
       BroadcastChannel.prototype.postMessage = () => {}
       const { mutate } = await import('/src/local/storage.ts')
       await mutate((state) => {
         const map = state.maps[0]
         // 자기부상 인천국제공항역(공항철도 역과 다른 역 코드)
-        map.records.push({ ...map.records[0], id: crypto.randomUUID(), stationCode: 'S-S28M1-101', place: '다른 탭 마지막 역', revision: 0 })
+        map.records.push({ ...map.records[0], id: crypto.randomUUID(), stationCode: lastCode, place: '다른 탭 마지막 역', revision: 0 })
         map.revision++
       })
-    })
+    }, maglevLast.code)
     await second.close()
     await edit(first, '경쟁 1')
     await first.getByLabel('기억할 이야기', { exact: false }).fill('메모만 고침')

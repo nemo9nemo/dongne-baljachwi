@@ -106,14 +106,19 @@ export function initialState(): LocalState {
  * 스펙 18 §4.2: 이 칸이 생기기 전에는 표시를 기기 설정(localStorage)에 두었다. 칸이 없는 상태를 처음 읽을 때
  * 그 값을 가져온다. 키가 없는 것과 읽기가 실패한 것을 구분한다 — 실패했으면 null을 돌려주고, 옮기기를 미뤄 둔다.
  */
+// 이전 버전은 이 값을 더는 쓰지 않으므로 한 번 읽은 값은 실행 내내 같다. 첫 로드에서 읽고 이어지는 옮기기 저장에서
+// 읽기가 실패해도, 읽어 둔 값으로 옮긴다(빈 값으로 덮어 오늘 닫은 카드가 다시 뜨지 않게).
+let legacyRead: { rawCelebrations: string | null; hiddenOn: string | null } | null = null
 function legacyMarks(): RevisitMarks | null {
-  let rawCelebrations: string | null, hiddenOn: string | null
   try {
-    rawCelebrations = window.localStorage.getItem(`${STORAGE_PREFIX}celebrations`)
-    hiddenOn = window.localStorage.getItem(`${STORAGE_PREFIX}memories-hidden-on`)
+    legacyRead = {
+      rawCelebrations: window.localStorage.getItem(`${STORAGE_PREFIX}celebrations`),
+      hiddenOn: window.localStorage.getItem(`${STORAGE_PREFIX}memories-hidden-on`)
+    }
   } catch {
-    return null
+    if (!legacyRead) return null
   }
+  const { rawCelebrations, hiddenOn } = legacyRead
   let celebrations: unknown = null
   try {
     celebrations = JSON.parse(rawCelebrations ?? 'null') as unknown
