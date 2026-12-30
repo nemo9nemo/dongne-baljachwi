@@ -159,6 +159,35 @@ export function RecordsScreen({
   )
 }
 
+/**
+ * 스펙 18 §4.4: 지난 오늘을 펼치면 항목이 한꺼번에 그려진다. 사진은 저장소에서 읽어야 해서(img의 loading="lazy"가
+ * 닿지 않음) 화면 가까이 온 항목부터 읽는다. 그 전에는 같은 크기의 빈 칸을 둔다.
+ */
+function NearPhoto({ id }: { id: string }) {
+  const holder = useRef<HTMLSpanElement>(null),
+    [near, setNear] = useState(false)
+  useEffect(() => {
+    const element = holder.current
+    if (near || !element) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setNear(true)
+      return
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setNear(true)
+    }, { rootMargin: '200px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [near])
+  return near ? (
+    <Photo thumbnail id={id} alt="" />
+  ) : (
+    <span ref={holder} className="local-photo" aria-hidden="true">
+      <span className="local-photo-loading" />
+    </span>
+  )
+}
+
 // 처음 보여 줄 지난 오늘 항목 수(스펙 18 R-13). 나머지는 같은 자리에서 펼친다.
 const MEMORY_PREVIEW = 3
 
@@ -231,7 +260,7 @@ function Memories({
                 onClick={() => onOpenRecord(record.id)}
               >
                 {record.photos[0] ? (
-                  <Photo thumbnail id={record.photos[0].id} alt="" />
+                  <NearPhoto id={record.photos[0].id} />
                 ) : (
                   <span className="local-photo local-photo-none" aria-hidden="true" />
                 )}

@@ -809,7 +809,8 @@ try {
       await chips.getByRole('button', { name: new RegExp(`^${name}, \\d+역 중 1역$`) }).waitFor()
     await chips.getByRole('button', { name: '3호선', exact: true }).waitFor()
     await chips.getByRole('button', { name: '전체', exact: true }).click()
-    assert.match(await countText(), /^7곳·노선도/)
+    // 다녀온 곳: 자기부상 역 전부와 홍대입구(자기부상이 아닌 역 하나).
+    assert.match(await countText(), new RegExp(`^${maglevTotal + 1}곳·노선도`))
     await tab(revisit, '내 정보')
     const section = revisit.getByRole('region', { name: '노선별 진척' })
     await section.getByRole('listitem', { name: `자기부상, ${maglevTotal}역 중 ${maglevTotal}역, 완주` }).waitFor()
@@ -1157,6 +1158,72 @@ try {
     await flaky.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
     assert.deepEqual(errors, [])
     await flakyContext.close()
+  })
+  await check('첫 읽기는 실패하고 옮기기 쓰기도 실패해도, 그때 읽힌 숨김 날짜는 열린 화면에 반영됨 (§4.2·R-14)', async () => {
+    const quotaContext = await revisitContextOf()
+    await quotaContext.addInitScript(() => {
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && window.failLegacyOnce && key.startsWith('dbj.celebrations')) {
+          window.failLegacyOnce = false
+          throw new DOMException('읽을 수 없어요', 'SecurityError')
+        }
+        return read.call(this, key)
+      }
+    })
+    const quota = await pageFor(quotaContext)
+    await saveAt('용유', near, '쓰기 실패 숨김', quota)
+    await tab(quota, '기록')
+    await quota.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor()
+    await stripRevisit(quota)
+    // 첫 읽기는 실패, 옮기기 저장의 읽기는 성공, 그 쓰기는 용량 초과. StrictMode가 두 번 읽지 않게 한 번만 다시 읽는다.
+    await quota.evaluate(async (day) => {
+      localStorage.setItem('dbj.memories-hidden-on', day)
+      window.failLegacyOnce = true
+      IDBObjectStore.prototype.put = function () {
+        throw new DOMException('용량이 부족해요', 'QuotaExceededError')
+      }
+      await (await import('/src/local/storage.ts')).loadState()
+    }, today)
+    await untilMarks(quota, (marks) => marks.memoriesHiddenOn === today && !('legacyPending' in marks))
+    await quota.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
+    assert.deepEqual(errors, [])
+    await quotaContext.close()
+  })
+  await check('지난 오늘을 펼쳐도 화면 밖 항목의 사진은 가까이 올 때 읽음 (§4.4)', async () => {
+    const manyContext = await revisitContextOf()
+    const many = await pageFor(manyContext)
+    await saveAt('용유', near, '많은 그날 0', many)
+    // 같은 월·일 기록 40개. 사진 id는 저장소에 없어서, 읽기를 시도한 항목만 "사진을 읽을 수 없어요"가 된다.
+    await many.evaluate(async (date) => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        const map = state.maps[0]
+        for (let index = 1; index < 40; index++)
+          map.records.push({
+            ...map.records[0],
+            id: crypto.randomUUID(),
+            date,
+            place: `많은 그날 ${index}`,
+            photos: [{ id: `없는-사진-${index}`, bytes: 1, width: 1, height: 1, hash: 'x', type: 'image/jpeg' }]
+          })
+        map.revision++
+      })
+    }, near)
+    await tab(many, '기록')
+    const card = many.getByRole('region', { name: '지난 오늘의 발자취' })
+    await card.getByRole('button', { name: '37개 더 보기', exact: true }).click()
+    const missing = card.locator('.local-photo-missing')
+    await missing.first().waitFor()
+    await many.waitForTimeout(500)
+    const tried = await missing.count()
+    assert(tried > 0 && tried < 39, `화면 밖 항목까지 사진을 읽음: ${tried}개`)
+    // 마지막 항목까지 내리면 그 항목의 사진도 읽는다.
+    const last = card.getByRole('listitem').last()
+    await last.scrollIntoViewIfNeeded()
+    await last.locator('.local-photo-missing').waitFor()
+    assert.deepEqual(errors, [])
+    await manyContext.close()
   })
   await check('카드 닫기 저장이 실패해도 검색·탭 이동 뒤 이번 실행에서는 숨긴 채 (R-14·§5)', async () => {
     const stuckContext = await revisitContextOf()

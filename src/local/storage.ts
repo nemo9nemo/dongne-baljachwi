@@ -70,6 +70,15 @@ export async function loadState(): Promise<LocalState> {
       reject(new Error('저장소를 읽지 못했어요. 데이터를 삭제하지 말고 다시 시도해주세요.'))
   })
 }
+/*
+ * 스펙 18 §4.2: 옮기기 쓰기가 실패해도(용량 초과) 그사이 읽힌 이전 표시는 열린 화면에 반영한다. DB 옮기기는 다음 쓰기
+ * 트랜잭션이 다시 맞춘다. 그사이 사용자가 새로 닫은 날짜는 합칠 때 남은 값이 우선이라 지켜진다.
+ */
+function keepLegacyInMemory() {
+  if (!cached?.revisit.legacyPending) return
+  const next: LocalState = { ...cached, revisit: { ...cached.revisit } }
+  if (upgradeState(next)) notify(next, false)
+}
 function persistUpgrade(db: IDBDatabase) {
   try {
     const transaction = db.transaction('state', 'readwrite')
@@ -86,8 +95,10 @@ function persistUpgrade(db: IDBDatabase) {
         }
       } catch {
         /* 아래와 같은 이유로 무시한다. 이벤트 처리 안의 예외는 바깥 try로 잡히지 않는다. */
+        keepLegacyInMemory()
       }
     }
+    transaction.onabort = keepLegacyInMemory
     // 첫 읽기 때 못 옮긴 이전 표시(예: 오늘 닫은 카드)가 이 쓰기에서 합쳐졌을 수 있다. 확정된 값을 열린 화면에 전하고,
     // 이전 설정을 못 읽어 미뤄 둔 다른 탭도 다시 읽게 알린다. 그 탭은 이미 옮긴 상태를 읽으므로 다시 쓰지 않는다.
     transaction.oncomplete = () => {
@@ -95,6 +106,7 @@ function persistUpgrade(db: IDBDatabase) {
     }
   } catch {
     /* 표시 상태 형식 맞추기라, 못 써도 앱은 메모리에서 맞춘 상태로 계속한다. */
+    keepLegacyInMemory()
   }
 }
 export function getState(): LocalState {
