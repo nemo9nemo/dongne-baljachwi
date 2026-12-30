@@ -401,6 +401,8 @@ try {
     )
     // AC-21 (스펙 18 R-11): 받은 공유 맵의 지난 오늘 카드는 그 맵 기록만 보이고, 누르면 읽기 전용 상세가 열린다.
     // 받는 기기의 개인 맵에도 같은 날 기록을 넣어 두고, 그 기록이 섞이지 않는지 본다.
+    // 기록을 만든 뒤 카드를 확인하기 전에 자정을 넘기면 대상이 바뀌므로, 받는 쪽 날짜를 지금으로 고정한다(타이머는 그대로 돈다).
+    await guest.clock.setFixedTime(new Date())
     const lastYear = await guest.evaluate(() => {
       const now = new Date(), pad = (n) => String(n).padStart(2, '0')
       // 오늘이 2월 29일이면 작년에는 그날이 없으므로 4년 전을 쓴다.
@@ -958,6 +960,38 @@ try {
     await right.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
     assert.deepEqual(errors, [])
     await pairContext.close()
+  })
+  await check('이전 설정을 못 읽은 탭도, 다른 탭이 옮긴 숨김 날짜를 바로 반영함 (§4.2·R-14)', async () => {
+    const splitContext = await revisitContextOf()
+    await splitContext.addInitScript(() => {
+      // sessionStorage는 탭마다 따로라, 표시를 남긴 탭에서만 이전 설정 읽기가 실패한다.
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && read.call(sessionStorage, 'fail-legacy-read') && key.startsWith('dbj.celebrations'))
+          throw new DOMException('읽을 수 없어요', 'SecurityError')
+        return read.call(this, key)
+      }
+    })
+    const first = await pageFor(splitContext)
+    await saveAt('용유', near, '다른 탭이 옮긴 숨김', first)
+    await stripRevisit(first)
+    await first.evaluate((day) => {
+      localStorage.setItem('dbj.memories-hidden-on', day)
+      sessionStorage.setItem('fail-legacy-read', '1')
+    }, today)
+    await first.reload()
+    await first.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await untilMarks(first, (marks) => marks.legacyPending === true)
+    await tab(first, '기록')
+    await first.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor()
+    // 읽기가 되는 다른 탭을 열면 그 탭이 옮기기를 저장하고, 먼저 열린 탭의 카드도 숨는다.
+    const second = await splitContext.newPage()
+    await second.goto(base)
+    await second.getByRole('navigation', { name: '주 메뉴' }).waitFor()
+    await untilMarks(first, (marks) => marks.memoriesHiddenOn === today && !('legacyPending' in marks))
+    await first.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
+    assert.deepEqual(errors, [])
+    await splitContext.close()
   })
   await check('옮기기 때 이전 설정을 못 읽으면 미뤘다가, 읽을 수 있게 되면 이미 남은 표시와 합침 (§4.2)', async () => {
     const lateContext = await revisitContextOf()
