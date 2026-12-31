@@ -183,7 +183,9 @@ function DeviceApp({ state }: { state: LocalState }) {
           const id = event.target.value
           void perform(() =>
             mutate((state) => {
-              state.selectedMapId = id
+              // 다른 탭이 방금 지운 맵을 고를 수 있다. 없는 맵을 선택으로 남기면 currentMap()이 계속 실패해
+              // 다시 열어도 앱을 쓸 수 없으므로, 최신 상태에 있는 맵일 때만 바꾼다. 저장 뒤 알림으로 선택 상자도 최신 맵 목록이 된다.
+              if (state.maps.some((item) => item.id === id)) state.selectedMapId = id
             }).then(() => {})
           )
         }}

@@ -861,6 +861,54 @@ try {
     }
     assert.deepEqual(errors, [])
   })
+  await check('다른 탭이 방금 지운 맵을 골라도 없는 맵을 선택으로 남기지 않음', async () => {
+    const raceContext = await revisitContextOf()
+    const race = await pageFor(raceContext)
+    await race.evaluate(async () => {
+      const { mutate } = await import('/src/local/storage.ts')
+      await mutate((state) => {
+        state.maps.push({ id: crypto.randomUUID(), title: '지울 맵', revision: 0, share: null, records: [] })
+      })
+    })
+    await tab(race, '내 정보')
+    const select = race.getByLabel('현재 맵', { exact: true })
+    await select.locator('option', { hasText: '지울 맵' }).waitFor({ state: 'attached' })
+    // 다른 탭이 맵을 지웠지만 알림은 아직 이 탭에 닿지 않은 상태: 앱을 거치지 않고 저장소에서만 지운다.
+    await race.evaluate(
+      () =>
+        new Promise((resolve, reject) => {
+          const request = indexedDB.open('dongne-baljachwi-device-v1')
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            const db = request.result
+            const transaction = db.transaction('state', 'readwrite')
+            const store = transaction.objectStore('state')
+            const read = store.get('current')
+            read.onsuccess = () => {
+              const state = read.result
+              state.maps = state.maps.filter((map) => map.title !== '지울 맵')
+              state.version++
+              store.put(state, 'current')
+            }
+            transaction.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            transaction.onerror = () => reject(transaction.error)
+          }
+        })
+    )
+    await select.selectOption({ label: '지울 맵' })
+    // 저장 뒤 알림으로 선택 상자가 최신 목록(지운 맵 없음)이 되고, 원래 맵이 그대로 선택돼 있어야 한다.
+    await select.locator('option', { hasText: '지울 맵' }).waitFor({ state: 'detached' })
+    await race.getByText('내 발자취 · 개인 맵', { exact: true }).waitFor()
+    await race.reload()
+    await tab(race, '내 정보')
+    await race.getByText('내 발자취 · 개인 맵', { exact: true }).waitFor()
+    assert.equal(await race.getByText('선택한 맵을 찾을 수 없어요.').count(), 0)
+    assert.deepEqual(errors, [])
+    await raceContext.close()
+  })
   await check('백업 파일에 축하·숨김 표시 상태가 들어가지 않고 형식 버전도 그대로 (AC-31)', async () => {
     const stored = await marksOf(revisit)
     assert.ok(stored.celebrations.lines.length && stored.memoriesHiddenOn, '축하·숨김 값이 저장돼 있어야 검사가 의미 있다')
@@ -1199,10 +1247,13 @@ try {
       const { mutate } = await import('/src/local/storage.ts')
       await mutate((state) => {
         const map = state.maps[0]
+        // 같은 날짜 안에서는 createdAt 내림차순이다. 복제본마다 1초씩 앞당겨, 사진이 있는 '많은 그날 39'가 늘 마지막에 오게 한다.
+        const base = Date.parse(map.records[0].createdAt)
         for (let index = 1; index < 40; index++)
           map.records.push({
             ...map.records[0],
             id: crypto.randomUUID(),
+            createdAt: new Date(base - index * 1000).toISOString(),
             date,
             place: `많은 그날 ${index}`,
             photos: [{ id: `없는-사진-${index}`, bytes: 1, width: 1, height: 1, hash: 'x', type: 'image/jpeg' }]
@@ -1218,8 +1269,10 @@ try {
     await many.waitForTimeout(500)
     const tried = await missing.count()
     assert(tried > 0 && tried < 39, `화면 밖 항목까지 사진을 읽음: ${tried}개`)
-    // 마지막 항목까지 내리면 그 항목의 사진도 읽는다.
+    // 마지막 항목은 내리기 전에는 읽지 않고, 내리면 그 항목의 사진도 읽는다.
     const last = card.getByRole('listitem').last()
+    await last.getByText('많은 그날 39', { exact: true }).waitFor()
+    assert.equal(await last.locator('.local-photo-missing').count(), 0, '내리기 전에 마지막 항목 사진을 읽음')
     await last.scrollIntoViewIfNeeded()
     await last.locator('.local-photo-missing').waitFor()
     assert.deepEqual(errors, [])
