@@ -191,6 +191,10 @@
   color: var(--color-text-muted);
   white-space: pre;
 }
+/* 스펙 18 §6: 낭독용으로 span에 감쌌을 뿐 "/51역"은 숫자와 같은 본문색이다. */
+.local-map-count .local-map-count-total {
+  color: inherit;
+}
 .local-results {
   position: absolute;
   top: calc(100% + var(--space-1));
@@ -266,6 +270,19 @@
   color: var(--color-accent-ink);
   border-color: var(--color-accent-ink);
   font-weight: var(--font-weight-bold);
+}
+/* 스펙 18 R-06: 완주한 노선 칩의 체크. 포인트색은 방문·완주·선택 상태에만 쓴다(ADR-004). */
+.local-chip-done {
+  display: inline-grid;
+  place-items: center;
+  width: var(--space-4);
+  height: var(--space-4);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border: 1px solid var(--color-accent-ink);
+  border-radius: var(--radius-circle);
+  font-size: var(--font-size-2xs);
+  line-height: 1;
 }
 .local-chips i,
 .local-sheet-lines i {
@@ -580,6 +597,47 @@
 }
 .local-me-card > .local-muted {
   font-size: var(--font-size-xs);
+}
+/* 스펙 18 R-07: 노선별 진척 한 줄 = 색 점 · 이름 · 막대 · 숫자. */
+.local-progress {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.local-progress li {
+  display: grid;
+  grid-template-columns: var(--space-2) minmax(0, calc(var(--space-12) + var(--space-4))) 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.local-progress i {
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-circle);
+}
+.local-progress-bar {
+  height: var(--space-1);
+  overflow: hidden;
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-control);
+}
+.local-progress-bar > span {
+  display: block;
+  height: 100%;
+  /* 채움은 본문 글자색을 따른다. --color-accent-ink는 다크 모드에서도 어두운 색이라 막대가 사라진다. */
+  background: var(--color-text);
+}
+.local-progress-count {
+  font-family: var(--font-numeric);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+.local-progress-count b {
+  color: var(--color-text);
 }
 .local-theme {
   width: 100%;
@@ -1269,6 +1327,77 @@
   display: flex;
   gap: var(--space-2);
   margin-top: var(--space-1);
+}
+
+/* 스펙 18 R-12·R-13: 지난 오늘의 발자취. 백업 알림 바로 아래, 같은 카드 형식(플랫·1px 경계). */
+.local-memories {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.local-memories-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.local-memories h2 {
+  margin: 0;
+  font-size: var(--font-size-md);
+}
+.local-memories ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.local-memories li + li {
+  border-top: 1px solid var(--color-border);
+}
+.local-memories li > button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch-target);
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  text-align: left;
+}
+.local-memories .local-photo {
+  flex: 0 0 var(--space-12);
+  height: var(--space-12);
+}
+.local-memories-text {
+  min-width: 0;
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  font-size: var(--font-size-sm);
+}
+.local-memories-text small {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+.local-memories-text span {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.local-text-button {
+  justify-self: start;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  text-decoration: underline;
 }
 
 .local-me-link {

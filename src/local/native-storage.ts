@@ -5,7 +5,7 @@ import {
 } from '@capacitor-community/sqlite'
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
-import { initialState, photoIds, safeId, type LocalState, type StoredPhoto } from './model'
+import { initialState, photoIds, safeId, upgradeState, type LocalState, type StoredPhoto } from './model'
 
 const sqlite = new SQLiteConnection(CapacitorSQLite)
 let connection: Promise<SQLiteDBConnection> | null = null
@@ -73,7 +73,15 @@ async function read(db: SQLiteDBConnection): Promise<LocalState> {
   return state
 }
 export function nativeReadState(): Promise<LocalState> {
-  return serial(async () => read(await database()))
+  return serial(async () => {
+    const db = await database(),
+      state = await read(db)
+    // 스펙 18 §4.2: 맞춘 형식(이전 설정 값 옮기기 포함)은 첫 로드에서 버전을 올리지 않고 저장한다. 실패하면
+    // 맞춘 상태로 앱을 열고, 다음 쓰기(nativeMutate)가 최신 상태를 다시 읽어 맞춘다.
+    if (upgradeState(state))
+      await db.run('UPDATE device_state SET value=? WHERE id=1;', [JSON.stringify(state)]).catch(() => undefined)
+    return state
+  })
 }
 async function base64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -112,14 +120,15 @@ async function sweepOrphans(db: SQLiteDBConnection) {
 /** 사진을 새 경로에 먼저 쓴 뒤 DB 참조를 확정한다. 롤백하면 새 파일만 정리한다. */
 export function nativeMutate(
   change: (state: LocalState) => void,
-  photos: StoredPhoto[]
+  photos: StoredPhoto[],
+  keepVersion: boolean
 ): Promise<LocalState> {
   return serial(async () => {
     const db = await database(),
       state = await read(db),
       oldIds = photoIds(state)
     change(state)
-    state.version++
+    if (!keepVersion) state.version++
     const keep = photoIds(state),
       created: { id: string; path: string; thumbnail: string | null }[] = [],
       garbage: string[] = []

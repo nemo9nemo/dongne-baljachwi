@@ -7,7 +7,8 @@ import { getState, mutate, requestPersistence } from './storage'
 import { BACKUP_LIMIT_BYTES, createBackup, restoreBackup } from './backup'
 import { createShare, DeviceShare, disconnectShare, joinShare, type ShareStatus } from './sharing'
 import { ConfirmDialog, Layer, Modal } from './components'
-import { catalog } from './catalog'
+import { catalog, lineGroups } from './catalog'
+import { progressOf } from './revisit'
 import { localTime } from './ui-utils'
 import { exportBackup, isNativeDevice, sharingEnabled } from './platform'
 import { readTheme, saveTheme, type ThemeMode } from '../lib/theme'
@@ -81,6 +82,8 @@ export function Settings({ state, map, status, connection, busy, error, perform,
           </dd>
         </div>
       </dl>
+
+      <LineProgressSection records={map.records} />
 
       <section className="local-me-section" aria-labelledby="me-theme">
         <h2 id="me-theme">화면 모드</h2>
@@ -589,5 +592,49 @@ export function Settings({ state, map, status, connection, busy, error, perform,
         </Modal>
       )}
     </div>
+  )
+}
+
+/**
+ * 스펙 18 R-07: 다녀온 역이 있는 노선만 칩 순서로 한 줄씩, 나머지는 개수만. 진행 막대는 같은 정보를
+ * 두 번 읽지 않도록 숨기고 줄 전체를 한 문장으로 읽게 한다.
+ */
+function LineProgressSection({ records }: { records: LocalMap['records'] }) {
+  const progress = progressOf(records),
+    started = progress.filter((item) => item.visited > 0)
+  const colorOf = (id: string) => lineGroups.find((group) => group.id === id)?.color
+  return (
+    <section className="local-me-section" aria-labelledby="me-progress">
+      <h2 id="me-progress">노선별 진척</h2>
+      <div className="local-me-card">
+        {started.length ? (
+          <>
+            <ul className="local-progress">
+              {started.map((item) => (
+                <li
+                  key={item.id}
+                  aria-label={`${item.name}, ${item.total}역 중 ${item.visited}역${item.complete ? ', 완주' : ''}`}
+                >
+                  <i style={{ background: colorOf(item.id) }} aria-hidden="true" />
+                  <span aria-hidden="true">{item.name}</span>
+                  <span className="local-progress-bar" aria-hidden="true">
+                    <span style={{ width: `${(item.visited / item.total) * 100}%` }} />
+                  </span>
+                  <span className="local-progress-count" aria-hidden="true">
+                    {item.visited} / {item.total}
+                    {item.complete && <b> 완주</b>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {started.length < progress.length && (
+              <p className="local-muted">아직 안 가 본 노선 {progress.length - started.length}개</p>
+            )}
+          </>
+        ) : (
+          <p className="local-muted">역을 기록하면 노선별로 얼마나 채웠는지 보여요.</p>
+        )}
+      </div>
+    </section>
   )
 }

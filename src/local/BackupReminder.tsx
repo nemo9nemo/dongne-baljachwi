@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '../components/ui/button'
 import { STORAGE_PREFIX } from '../lib/app-storage'
-import type { LocalState } from './model'
+import { ownRecordCount, type LocalState } from './model'
 import { isNativeDevice } from './platform'
 
 /*
@@ -22,13 +22,6 @@ function snoozedUntil(): number {
   } catch {
     return 0
   }
-}
-
-/** 받은 공유 맵은 상대의 원본이라 내 백업 대상 기록 수에서 뺀다. */
-function ownRecordCount(state: LocalState) {
-  return state.maps
-    .filter((map) => map.share?.role !== 'guest')
-    .reduce((sum, map) => sum + map.records.length, 0)
 }
 
 function needsBackupReminder(state: LocalState, now = Date.now()) {

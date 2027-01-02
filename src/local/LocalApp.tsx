@@ -14,6 +14,7 @@ import { RecordDetail } from './RecordDetail'
 import { RecordEditor } from './RecordEditor'
 import { listenAndroidBack } from './back-button'
 import { BackupReminder } from './BackupReminder'
+import { hideMemoriesOn } from './revisit'
 import './local.css'
 
 const tabFromHash = (): Tab =>
@@ -41,7 +42,14 @@ function DeviceApp({ state }: { state: LocalState }) {
     [backupRequest, setBackupRequest] = useState(0)
   const [error, setError] = useState(''),
     [notice, setNotice] = useState<{ text: string; id: number } | null>(null),
-    [busy, setBusy] = useState(false)
+    [busy, setBusy] = useState(false),
+    // 스펙 18 R-14·§5: 기록 탭·검색·맵이 바뀌어도 이번 실행에서 닫은 카드는 숨긴 채 둔다(저장이 실패해도).
+    [memoriesClosedOn, setMemoriesClosedOn] = useState<string | null>(null)
+  const closeMemories = useCallback((today: string) => {
+    setMemoriesClosedOn(today)
+    // 표시 상태라 저장에 실패해도 기록에는 영향이 없다. 이 실행에서는 위 값으로 숨긴다.
+    hideMemoriesOn(today).catch(() => undefined)
+  }, [])
   const layersRef = useRef(layers),
     editorDirty = useRef(false),
     afterClose = useRef<(() => void) | null>(null)
@@ -169,13 +177,18 @@ function DeviceApp({ state }: { state: LocalState }) {
       <select
         aria-label="현재 맵"
         value={map.id}
-        onChange={(event) =>
+        onChange={(event) => {
+          // 고른 값은 지금 바로 읽어 둔다. 저장은 비동기라 콜백이 도는 시점에는 React가 제어 컴포넌트를
+          // 현재 맵 값으로 되돌려 놓아, event.target.value를 그때 읽으면 원래 맵이 다시 저장된다.
+          const id = event.target.value
           void perform(() =>
             mutate((state) => {
-              state.selectedMapId = event.target.value
+              // 다른 탭이 방금 지운 맵을 고를 수 있다. 없는 맵을 선택으로 남기면 currentMap()이 계속 실패해
+              // 다시 열어도 앱을 쓸 수 없으므로, 최신 상태에 있는 맵일 때만 바꾼다. 저장 뒤 알림으로 선택 상자도 최신 맵 목록이 된다.
+              if (state.maps.some((item) => item.id === id)) state.selectedMapId = id
             }).then(() => {})
           )
-        }
+        }}
       >
         {state.maps.map((item) => (
           <option key={item.id} value={item.id}>
@@ -264,6 +277,9 @@ function DeviceApp({ state }: { state: LocalState }) {
               key={map.id}
               readonly={readonly}
               records={sorted}
+              memoriesHiddenOn={state.revisit.memoriesHiddenOn}
+              memoriesClosedOn={memoriesClosedOn}
+              onCloseMemories={closeMemories}
               onOpenRecord={openRecord}
               onCreate={() => create('')}
             />
@@ -293,8 +309,9 @@ function DeviceApp({ state }: { state: LocalState }) {
               onDirtyChange={markDirty}
               onClose={closeTop}
               onDelete={removeRecord}
-              onSaved={(id) => {
-                notify('저장했어요')
+              onSaved={(id, celebration) => {
+                // 스펙 18 R-16·R-20: 저장 트랜잭션 안에서 정한 축하 문구가 있으면 같은 토스트의 문구만 바꾼다.
+                notify(celebration ?? '저장했어요')
                 // 상세에서 수정했다면 그 상세로 돌아가고, 새 기록이면 편집 층을 상세로 바꾼다.
                 if (layers[index - 1]?.kind === 'detail') closeTop()
                 else {
@@ -376,7 +393,8 @@ export default function LocalApp() {
   useEffect(() => {
     let alive = true
     const update = () => {
-      if (alive) setState(getState())
+      if (!alive) return
+      setState(getState())
     }
     const unsubscribe = subscribe(update)
     void loadState()
