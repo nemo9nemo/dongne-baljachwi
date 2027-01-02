@@ -1238,6 +1238,75 @@ try {
     assert.deepEqual(errors, [])
     await quotaContext.close()
   })
+  await check('기록 탭을 연 채 자정을 넘기고 돌아오면, 새 날짜의 지난 오늘 카드가 보임 (AC-19·R-14)', async () => {
+    const nightContext = await revisitContextOf()
+    const night = await pageFor(nightContext)
+    const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)
+    const tomorrowMonthDay = tomorrow.slice(5)
+    // 2월 29일은 작년에 없을 수 있어, 그때만 4년 전 같은 날을 쓴다.
+    const nextDay = `${Number(tomorrow.slice(0, 4)) - (tomorrowMonthDay === '02-29' ? 4 : 1)}-${tomorrowMonthDay}`
+    await saveAt('용유', near, '오늘의 지난 기록', night)
+    await saveAt('워터파크', nextDay, '내일의 지난 기록', night)
+    await tab(night, '기록')
+    const card = night.getByRole('region', { name: '지난 오늘의 발자취' })
+    await card.getByRole('button', { name: /오늘의 지난 기록$/ }).waitFor()
+    await card.getByRole('button', { name: '닫기, 지난 오늘의 발자취 오늘은 숨기기', exact: true }).click()
+    await card.waitFor({ state: 'detached' })
+    await untilMarks(night, (marks) => marks.memoriesHiddenOn === today)
+    // 탭을 연 채 다음 날이 되고, 앱이 다시 보인다.
+    await nightContext.clock.setFixedTime(new Date(`${tomorrow}T12:00:00+09:00`))
+    await night.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await card.getByRole('button', { name: /내일의 지난 기록$/ }).waitFor({ timeout: 5000 })
+    assert.equal(await card.getByRole('button', { name: /오늘의 지난 기록$/ }).count(), 0)
+    assert.deepEqual(errors, [])
+    await nightContext.close()
+  })
+  await check('옮기기를 미룬 뒤 일반 저장이 실패해도, 그 저장에서 읽힌 숨김 날짜는 열린 화면에 반영됨 (§4.2·R-14)', async () => {
+    const failContext = await revisitContextOf()
+    await failContext.addInitScript(() => {
+      const read = Storage.prototype.getItem
+      Storage.prototype.getItem = function (key) {
+        if (this === window.localStorage && window.failLegacy && ['dbj.celebrations', 'dbj.memories-hidden-on'].includes(key))
+          throw new DOMException('읽을 수 없어요', 'SecurityError')
+        return read.call(this, key)
+      }
+    })
+    const fail = await pageFor(failContext)
+    await saveAt('용유', near, '저장 실패 숨김', fail)
+    await tab(fail, '기록')
+    await fail.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor()
+    await stripRevisit(fail)
+    // 여는 읽기와 이어지는 옮기기 저장 모두 이전 설정을 못 읽어, 옮기기가 미뤄진 상태가 된다.
+    await fail.evaluate(async (day) => {
+      localStorage.setItem('dbj.memories-hidden-on', day)
+      window.failLegacy = true
+      await (await import('/src/local/storage.ts')).loadState()
+    }, today)
+    await untilMarks(fail, (marks) => marks.legacyPending === true)
+    await fail.waitForTimeout(300)
+    // 읽기가 풀린 뒤의 일반 저장: 이전 표시는 읽히지만 쓰기는 용량 초과로 실패한다.
+    const rejected = await fail.evaluate(async () => {
+      window.failLegacy = false
+      IDBObjectStore.prototype.put = function () {
+        throw new DOMException('용량이 부족해요', 'QuotaExceededError')
+      }
+      const { mutate } = await import('/src/local/storage.ts')
+      try {
+        await mutate((state) => {
+          state.maps[0].records[0].place = '바뀌면 안 되는 이름'
+        })
+        return false
+      } catch {
+        return true
+      }
+    })
+    assert.ok(rejected, '쓰기가 실패해야 검사가 의미 있다')
+    await untilMarks(fail, (marks) => marks.memoriesHiddenOn === today && !('legacyPending' in marks))
+    await fail.getByRole('region', { name: '지난 오늘의 발자취' }).waitFor({ state: 'detached', timeout: 5000 })
+    assert.equal(await fail.getByRole('heading', { name: '바뀌면 안 되는 이름' }).count(), 0)
+    assert.deepEqual(errors, [])
+    await failContext.close()
+  })
   await check('지난 오늘을 펼쳐도 화면 밖 항목의 사진은 가까이 올 때 읽음 (§4.4)', async () => {
     const manyContext = await revisitContextOf()
     const many = await pageFor(manyContext)

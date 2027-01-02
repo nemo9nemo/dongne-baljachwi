@@ -137,9 +137,14 @@ export async function mutate(
     settleRevisitMarks(state)
   }
   if (isNativeDevice) {
-    const state = await (await import('./native-storage')).nativeMutate(change, photos, keepVersion)
-    notify(state, true)
-    return state
+    try {
+      const state = await (await import('./native-storage')).nativeMutate(change, photos, keepVersion)
+      notify(state, true)
+      return state
+    } catch (error) {
+      keepLegacyInMemory()
+      throw error
+    }
   }
   const db = await open()
   return new Promise((resolve, reject) => {
@@ -167,11 +172,15 @@ export async function mutate(
       notify(state, true)
       resolve(state)
     }
-    transaction.onabort = () =>
+    transaction.onabort = () => {
+      // 스펙 18 §4.2: 옮기기를 미룬 상태에서 이 저장이 이전 표시를 읽었을 수 있다. 실패한 기록·사진 변경은 버리되,
+      // 읽힌 표시(예: 오늘 닫은 카드)는 열린 화면에 반영한다. DB 옮기기는 다음 쓰기가 다시 한다.
+      keepLegacyInMemory()
       reject(
         failure ??
           new Error('저장하지 못했어요. 기기 저장 공간을 확인해주세요. 기존 기록은 그대로 있어요.')
       )
+    }
   })
 }
 export async function getPhoto(id: string, thumbnail = false): Promise<Blob | null> {
